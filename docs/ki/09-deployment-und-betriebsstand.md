@@ -1,5 +1,21 @@
 # Sales: Deployment- und Betriebsstand
 
+## Unbekannte KI-Werkzeuge: Generation 33 (28.11.2026)
+
+Publikation `91d14459-be29-4af1-b624-45f1a87ef5fd`, Snapshot
+`fcf90dd1cafc93dd33235052eaa8253e92b56a55`. Server liefert bei unbekannten
+Funktionsnamen gültige Werkzeuge und Auftragserhalt als Korrekturhinweis.
+Keine Alias-Ausführung, kein zusätzliches Werkzeug mit Änderungsrechten.
+Regression über SignalR mit synthetischem `tool_manager`-Aufruf prüft den Weg
+bis zur Bestätigungskarte, ohne Speicherung. PostgreSQL-/MCP-/HTTP-/SignalR-
+Integration bestanden. Kein Nachweis für das Verhalten jedes Live-Modells.
+
+- Backend: `sha256:9bd5155927d4d5970780c3abf5ef6e93bb8f6be9b0d01d77bcba85d7d3fc2535`
+- Frontend: `sha256:4e70015dcf9e0d864b89db4971e0de58c3c2c5cbefd0d170300be2d9b2bd9b4f`
+
+Beide endgültigen Pods mit diesen Digests bereit; öffentlicher Einstieg HTTP 200.
+Angemeldete Live-Browserautomation weiterhin durch frühere Freigabeablehnung begrenzt.
+
 ## Empfehlungen für Aufgabenfälle: Generation 32 (28.11.2026)
 
 Publikation `a0c70542-d451-4cc3-97a9-99505a43d15e`, Snapshot

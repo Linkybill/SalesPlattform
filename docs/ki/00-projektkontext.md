@@ -1,5 +1,15 @@
 # Projektkontext
 
+## KI-Werkzeugkorrektur (28.11.2026)
+
+Unbekannte Funktionsaufrufe wie `tool_manager` werden nicht ausgeführt oder als
+Alias umgedeutet. Der Agent erhält `unknown_sales_tool`, tatsächlich verfügbare
+Funktionsnamen und die Anweisung, den ursprünglichen Auftrag ohne erneute
+Grundsatzfrage fortzusetzen. SDK-Dispatch, Mandantenschutz und Bestätigungskarten
+bleiben erhalten. Wissensversion `2026-11-28.3` präzisiert Kundenkontakt:
+importierte E-Mails oder als Gespräch gewertete Anrufe. Der Filter unterstützt
+Tage, keine Kalendermonate; 90 Tage für drei Monate nur als offengelegter Vorschlag.
+
 ## Agentenwissen auf Abruf (28.11.2026)
 
 Wissensversion `2026-11-28.2`: Der Agent empfiehlt bei Filteranlage aktiv den

@@ -29,6 +29,11 @@ public sealed class SalesChatSkills
         derselben entity treffen denselben Datensatz; zwischen groups gilt ODER.
         work-item darf nicht als Erzeugungsquelle verwendet werden. Kundenkontakt überfällig: source customer, scope customer;
         kläre nur fehlende Kontaktfrist und ob fehlende Kontaktdokumentation mitzählt.
+        Bereits genannte Fristen/Kanäle übernehmen. lastContact am Kunden berücksichtigt importierte E-Mails
+        und als Gespräch gewertete Anrufe. Keine freie Kanalauswahl behaupten. olderThan unterstützt Tage,
+        keine Kalendermonate: bei „drei Monaten“ 90 Tage ausdrücklich als Näherung vorschlagen und bestätigen
+        lassen, statt diese Umdeutung zu verstecken. Ohne Kontaktdatum ist „älter als“ nicht erfüllt;
+        dies im Vorschlag erklären, nicht zwingend vorab eine allgemeine Fragenliste stellen.
         Bestandskunde heißt mindestens ein nicht gelöschter Deal mit Status won am Kunden, auch bei
         weiteren offenen Deals. acquisition schließt solche Kunden immer aus. Kein editierbarer Filter
         kann diese feste Trennung aufheben. Pipelinefilter gehören zur entity deal und können mit

@@ -1212,3 +1212,11 @@ Fallfeldern einen konkreten Aufgabenfall empfehlen, statt die technische Auswahl
 vom Benutzer zu verlangen. Datenstruktur belegt Möglichkeiten, nicht die gewünschte
 Wiederholung: Empfehlung begründen und im bestätigungspflichtigen Vorschlag zeigen.
 Bestehende Fallfelder bei Änderungen ohne entsprechenden Auftrag erhalten.
+## Unbekannte KI-Werkzeuge korrigieren (28.11.2026)
+
+Gemeldeter Fehler: Modell verwendet `tool_manager` und fordert danach den bereits
+bekannten Auftrag erneut an. Unbekannte Werkzeugaufrufe erhalten serverseitig
+gültige Werkzeugnamen und einen konkreten Korrekturhinweis, ohne Alias-Ausführung
+oder zusätzliche Rechte. Grundprompt verlangt direkte Sales-Aufrufe und Fortsetzung
+des ursprünglichen Auftrags. Kundenkontakt ist importierte E-Mail oder als Gespräch
+gewerteter Anruf; Kalendermonate sind nicht stillschweigend in Tage umzudeuten.

@@ -133,7 +133,9 @@ internal sealed partial class SalesStrategyAgent(ISalesChatModelFactory models, 
         }
 
         var changes = new List<SalesPreparedChange>();
-        using var chat = new FunctionInvokingChatClient(models.Create(selection)) { MaximumIterationsPerRequest = 8 };
+        AIFunction[] functions = [.. tools.AsAgentTools(), .. operations.AsAgentTools(changes)];
+        using var chat = new SalesFunctionInvokingClient(models.Create(selection), functions.Select(f => f.Name).ToArray())
+        { MaximumIterationsPerRequest = 10, TerminateOnUnknownCalls = false };
         {
             chat.FunctionInvoker = async (call, cancellationToken) =>
             {
@@ -182,7 +184,7 @@ internal sealed partial class SalesStrategyAgent(ISalesChatModelFactory models, 
             ChatOptions = new ChatOptions
             {
                 Instructions = string.Join("\n\n", Instructions, SalesChatDomain.Bootstrap),
-                Tools = [.. tools.AsAgentTools(), .. operations.AsAgentTools(changes)],
+                Tools = [.. functions],
                 // This budget includes structured function arguments, not just the visible reply.
                 MaxOutputTokens = 4096,
                 Reasoning = selection.Provider == "ollama" && selection.Model.StartsWith("qwen", StringComparison.OrdinalIgnoreCase)

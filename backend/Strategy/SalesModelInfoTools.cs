@@ -17,14 +17,14 @@ internal sealed partial class SalesOperationsTools
         var content = topic switch
         {
             "overview" => Section("DATEN UND BEGRIFFE", "AUFGABENFILTER, VERTEILREGEL, ZEITRAUM, ZUWEISUNG"),
-            "filters" => SalesChatSkills.RuleInstructions + "\n\n" + Section("ABLAUF", null),
+            "filters" => SalesChatSkills.RuleInstructions,
             "task_cases" => Section("GRENZEN UND ARBEITSWEISE", "ABLAUF") + "\n\n" + CaseRecommendations,
             "distribution" => Section("AUFGABENFILTER, VERTEILREGEL, ZEITRAUM, ZUWEISUNG", "GRENZEN UND ARBEITSWEISE") + "\n\n" + SalesChatSkills.DailyPlanInstructions,
             "assignments" => Section("DATEN UND BEGRIFFE", "AUFGABENFILTER, VERTEILREGEL, ZEITRAUM, ZUWEISUNG") + "\n\n" + SalesChatSkills.AssignmentInstructions,
             "tasks" => SalesChatSkills.TaskInstructions,
             _ => throw new McpException("Unbekanntes Thema. Erlaubt: overview, filters, task_cases, distribution, assignments, tasks.")
         };
-        return new { version = "2026-11-28.2", topic, content,
+        return new { version = "2026-11-28.3", topic, content,
             fieldCatalogTool = "sales_rule_options", distributionCatalogTool = "sales_daily_plan_options",
             topics = new[] { "overview", "filters", "task_cases", "distribution", "assignments", "tasks" } };
     }

@@ -190,7 +190,7 @@ foreach (var topic in new[] { "overview", "filters", "task_cases", "distribution
             "Case guidance proposes recurrence and explains CRM update requirements.");
     Check(info.IsError != true && knowledge.GetProperty("topic").GetString() == topic
         && knowledge.GetProperty("content").GetString()!.Length < 6500
-        && knowledge.GetProperty("version").GetString() == "2026-11-28.2", "Knowledge topic is readable and bounded: " + topic);
+        && knowledge.GetProperty("version").GetString() == "2026-11-28.3", "Knowledge topic is readable and bounded: " + topic);
 }
 Check((await mcp.CallToolAsync("sales_model_info", new Dictionary<string, object?> { ["topic"] = "arbitrary-sql" })).IsError == true,
     "Unknown knowledge topics fail explicitly.");
@@ -550,7 +550,7 @@ static async Task CheckRuleOperationsAsync(SalesPlattformDbContext db, HttpClien
     Check(optionResult.IsError != true && JsonSerializer.Serialize(optionResult).Contains("pipeline"), "Rule fields and pipeline catalog are discoverable through MCP.");
     Check(JsonSerializer.Serialize(optionResult).Contains("sourceDetails") && JsonSerializer.Serialize(optionResult).Contains("unsupported"),
         "Rule options expose source meanings and unsupported features, not just field names.");
-    foreach (var mistake in new[] { "scope", "source", "field" })
+    foreach (var mistake in new[] { "scope", "source", "field", "unknown-tool" })
     {
         var repaired = await InvokeChatHubAsync(http, "Regelkorrektur " + mistake);
         Check(repaired.Result.GetProperty("changes").GetArrayLength() == 1
@@ -710,6 +710,18 @@ sealed class SyntheticModel : IChatClient
         {
             var last = messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().LastOrDefault();
             ChatResponse Call(string id, string tool, Dictionary<string, object?> args) => new(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent(id, tool, args)]));
+            if (last is null && repair.EndsWith("unknown-tool"))
+                return Task.FromResult(Call("unknown", "tool_manager", new() { ["tool"] = "sales_rule_options" }));
+            if (last?.CallId == "unknown")
+            {
+                var feedback = JsonSerializer.SerializeToElement(last.Result);
+                if (feedback.GetProperty("error").GetString() != "unknown_sales_tool"
+                    || !feedback.GetProperty("availableTools").EnumerateArray().Any(t => t.GetString() == "sales_model_info")
+                    || feedback.GetProperty("availableTools").EnumerateArray().Any(t => t.GetString() == "sales_apply_change")
+                    || !feedback.GetProperty("nextStep").GetString()!.Contains("ursprünglichen Benutzerauftrag"))
+                    throw new InvalidOperationException("Unknown calls must receive safe actionable feedback without exposing approval tools.");
+                return Task.FromResult(Call("knowledge", "sales_model_info", new() { ["topic"] = "filters" }));
+            }
             if (last is null) return Task.FromResult(Call("knowledge", "sales_model_info", new() { ["topic"] = "filters" }));
             if (last.CallId == "knowledge")
             {

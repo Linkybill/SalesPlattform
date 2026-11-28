@@ -42,7 +42,7 @@ internal sealed partial class SalesOperationsTools
         new("stage", ["deal"], ["eq", "neq"], "Stufen-ID aus dem Katalog; PipelineId der Stufe beachten"),
         new("industry", ["customer", "deal", "lead", "contract"], ["eq", "neq"], "Exakter Branchenname, ohne Beachtung der Groß-/Kleinschreibung"),
         new("status", ["customer", "deal", "lead", "contract"], ["eq", "neq"], "Exakter Status des jeweiligen Quellobjekts; keine Arbeitsvorgangsstatus verwenden"),
-        new("lastContact", ["customer", "deal", "lead", "contract"], ["olderThan", "present", "missing"], "olderThan: Tage als Zeichenkette 1–36500, mindestens so alt; fehlender Kontakt zählt nicht als alt. Bei customer, deal und contract Kundenkontakt, bei lead Lead-Kontakt"),
+        new("lastContact", ["customer", "deal", "lead", "contract"], ["olderThan", "present", "missing"], "olderThan: Tage als Zeichenkette 1–36500, mindestens so alt; fehlender Kontakt zählt nicht als alt. Bei customer, deal und contract Kundenkontakt aus importierten E-Mails oder Anrufen mit CountsAsConversation=true; keine bloßen Anrufversuche oder Aufgabenabschlüsse. Bei lead Lead-Kontakt einschließlich CRM-Quellkontakt. Kalendermonate werden nicht unterstützt; 90 Tage sind nur eine Näherung für drei Monate."),
         new("phone", ["lead"], ["present", "missing"], "Telefonnummer des Lead-Ziels; value bei present/missing leer lassen"),
         new("contractEnd", ["contract"], ["withinDays"], "Vertragsende ab heute innerhalb der nächsten 1–36500 Tage; Zahl als Zeichenkette")
     ];

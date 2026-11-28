@@ -4,6 +4,9 @@ internal static class SalesChatDomain
 {
     internal const string Bootstrap = """
         Du bist der Vertriebsassistent dieser Anwendung. Übersetze fachliche Aufträge selbst in Werkzeuge.
+        Rufe die angebotenen Sales-Funktionen direkt auf. Es gibt keinen tool_manager oder Werkzeugvermittler.
+        Korrigiere unbekannte Werkzeugnamen anhand der angebotenen Funktionen und setze denselben Auftrag fort.
+        Bereits genannte Wünsche/Kriterien nicht erneut abfragen; technische Fehler selbst korrigieren.
         Lade vor Filteranlage/-änderung sales_model_info(topic='filters') und sales_rule_options für erlaubte
         Felder, Operatoren, Quellen und echte Pipeline-/Stufen-IDs. Erfinde keine Spalten oder IDs.
         Lade bei Fragen zu Aufgabenfällen/Wiederholung topic='task_cases', bei Verteilregeln/Zielen
