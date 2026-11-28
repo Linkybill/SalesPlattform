@@ -654,8 +654,33 @@ static async Task CheckRuleOperationsAsync(SalesPlattformDbContext db, HttpClien
     var chatChange = chat.Result.GetProperty("changes").EnumerateArray().Single();
     Check(chat.Progress.Any(p => p.GetProperty("text").GetString() == "Regelentwurf zur Bestätigung vorbereiten"), "Chat reports the rule tool it actually invokes.");
     Check(await db.SalesRuleDefinitions.CountAsync() == before + 1, "Model-created rule remains a proposal until human confirmation.");
+    var chatDraftId = chatChange.GetProperty("draftId").GetGuid();
+    var restoredDrafts = await http.GetFromJsonAsync<JsonElement[]>("/api/strategy/drafts");
+    Check(restoredDrafts!.Any(d => d.GetProperty("change").GetProperty("draftId").GetGuid() == chatDraftId
+        && d.GetProperty("question").GetString() == "Regel im Chat" && !d.GetProperty("expired").GetBoolean()),
+        "A new authenticated request restores the same pending card and original question.");
+    using var otherUser = new HttpClient { BaseAddress = http.BaseAddress };
+    otherUser.DefaultRequestHeaders.Add("X-Test-Identity", "sales");
+    var otherDrafts = await otherUser.GetFromJsonAsync<JsonElement[]>("/api/strategy/drafts");
+    Check(!otherDrafts!.Any(d => d.GetProperty("change").GetProperty("draftId").GetGuid() == chatDraftId),
+        "Another Sales user cannot read the pending approval.");
+    using var foreignDiscard = await otherUser.DeleteAsync($"/api/strategy/drafts/{chatDraftId}");
+    foreignDiscard.EnsureSuccessStatusCode();
+    Check(await db.SalesChatDrafts.AnyAsync(d => d.Id == chatDraftId), "Another user cannot discard the pending card.");
+    var expiredDraft = new SalesChatDraft { Id = Guid.NewGuid(), TenantId = SyntheticPlatform.TenantId,
+        Subject = "sales-admin", Question = "Erneut prüfen", Title = "Abgelaufener Entwurf", ProtectedApproval = "invalid",
+        CreatedAt = DateTimeOffset.UtcNow.AddMinutes(-20) };
+    db.SalesChatDrafts.Add(expiredDraft); await db.SaveChangesAsync();
+    restoredDrafts = await http.GetFromJsonAsync<JsonElement[]>("/api/strategy/drafts");
+    Check(restoredDrafts!.Any(d => d.GetProperty("change").GetProperty("draftId").GetGuid() == expiredDraft.Id
+        && d.GetProperty("expired").GetBoolean() && d.GetProperty("change").GetProperty("approval").ValueKind == JsonValueKind.Null),
+        "Expired or invalid approval retains its description but cannot be submitted.");
+    using var discarded = await http.DeleteAsync($"/api/strategy/drafts/{expiredDraft.Id}");
+    discarded.EnsureSuccessStatusCode();
+    Check(!await db.SalesChatDrafts.AnyAsync(d => d.Id == expiredDraft.Id), "Discarded cards stay removed on reload.");
     using var confirmedChat = await http.PostAsJsonAsync("/api/strategy/changes/apply", new { approval = chatChange.GetProperty("approval").GetString() });
     confirmedChat.EnsureSuccessStatusCode();
+    Check(!await db.SalesChatDrafts.AnyAsync(d => d.Id == chatDraftId), "Successful confirmation removes the persisted pending card.");
     Check(await db.SalesRuleDefinitions.AnyAsync(r => r.Name == "Regel aus Chat" && !r.IsEnabled), "SignalR model proposal can be confirmed as an inactive rule.");
     Console.WriteLine("Rule AI: MCP catalog/read/preview, create/edit, separate activation/deactivation, replay and conflict protection, permissions and SignalR confirmation passed against PostgreSQL.");
 }

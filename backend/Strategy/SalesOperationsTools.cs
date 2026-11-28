@@ -10,11 +10,14 @@ using SalesPlattform.Backend.Services;
 
 namespace SalesPlattform.Backend.Strategy;
 
-internal sealed record SalesPreparedChange(string Title, string[] Details, string? Approval);
+internal sealed record SalesPreparedChange(string Title, string[] Details, string? Approval)
+{
+    public Guid? DraftId { get; init; }
+}
 
 [McpServerToolType]
 internal sealed partial class SalesOperationsTools(IHttpContextAccessor accessor, SalesTeamService teams,
-    SalesTaskPlanningService planning, TaskGoalProfileService profiles, IDataProtectionProvider dataProtection, TaskRuleService rules)
+    SalesTaskPlanningService planning, TaskGoalProfileService profiles, IDataProtectionProvider dataProtection, TaskRuleService rules, SalesChatDraftStore drafts)
 {
     private const string People = "sales_find_people";
     private const string Users = "sales_find_users";
@@ -44,18 +47,23 @@ internal sealed partial class SalesOperationsTools(IHttpContextAccessor accessor
         AIFunctionFactory.Create(ListUserTasksAsync, UserTasks, UserTasksInfo),
         AIFunctionFactory.Create(OptionsAsync, PlanOptions, PlanOptionsInfo),
         AIFunctionFactory.Create(async (Guid[] workItemIds, Guid recipientId, CancellationToken ct) =>
-            Capture(changes, await PrepareAssignmentAsync(workItemIds, recipientId, ct)), Assignment, AssignmentInfo),
+            await Capture(changes, await PrepareAssignmentAsync(workItemIds, recipientId, ct)), Assignment, AssignmentInfo),
         AIFunctionFactory.Create(async (string name, DailyTaskGoal[] goals, string[]? industries, CancellationToken ct) =>
-            Capture(changes, await PrepareDailyPlanAsync(name, goals, industries, ct)), DailyPlan, DailyPlanInfo),
+            await Capture(changes, await PrepareDailyPlanAsync(name, goals, industries, ct)), DailyPlan, DailyPlanInfo),
         .. AsRuleTools(changes),
         AIFunctionFactory.Create(ListDistributionRulesAsync, "sales_list_distribution_rules", "Listet wiederverwendbare Verteilregeln mit Revision, stabilen Filtercodes und Aufgabenanzahl je Filter. Keine Schreibwirkung."),
         AIFunctionFactory.Create(async (string name, DailyTaskGoal[] filters, CancellationToken ct, Guid? id = null, Guid? revision = null) =>
-            Capture(changes, await PrepareDistributionRuleAsync(name, filters, ct, id, revision)), "sales_prepare_distribution_rule",
+            await Capture(changes, await PrepareDistributionRuleAsync(name, filters, ct, id, revision)), "sales_prepare_distribution_rule",
             "Bereitet eine wiederverwendbare Verteilregel vor: Name und filters mit taskType=Filtercode aus sales_daily_plan_options und dailyTarget=Aufgabenanzahl pro Tag. Ändern mit id/revision aus sales_list_distribution_rules. Erst Bestätigung speichert. Keine Aufgaben erzeugen und keine Mitarbeiter- oder Zeitraumzuweisung vornehmen.")
     ];
 
-    private static SalesPreparedChange Capture(List<SalesPreparedChange> changes, SalesPreparedChange draft)
+    internal void SetQuestion(string question) => drafts.Question = question;
+
+    private async Task<SalesPreparedChange> Capture(List<SalesPreparedChange> changes, SalesPreparedChange draft)
     {
+        // Persist before returning to the model: a later disconnect must not lose the card.
+        using var persistenceDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        draft = await drafts.SaveAsync(draft, persistenceDeadline.Token);
         lock (changes) changes.Add(draft);
         return draft with { Approval = null };
     }

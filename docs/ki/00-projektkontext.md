@@ -1,5 +1,20 @@
 # Projektkontext
 
+## Sitzung und unbestätigte Chat-Entwürfe (28.11.2026)
+
+React-Paket 0.1.74 erneuert die OIDC-Sitzung auch bei sichtbar geöffnetem Tab
+periodisch. Sales fordert vor langen SignalR-Aufrufen 240 Sekunden Restlaufzeit.
+Token-Laufzeiten und Sicherheitsprüfungen bleiben unverändert. Der genaue
+terminale Fehler der gemeldeten Abmeldung ist noch nicht nachgewiesen.
+Bestätigungskarten werden vor Ausgabe in sales_chat_drafts gespeichert, an
+Mandant und Benutzer gebunden, und nach Neuanmeldung geladen. Die Freigabe gilt
+weiterhin zehn Minuten; abgelaufene Karten zeigen Beschreibung und ursprünglichen
+Auftrag für eine erneute Prüfung. Beim Laden werden eigene Karten älter als
+24 Stunden entfernt; höchstens 30 Karten werden angezeigt. Keine automatische
+Bestätigung oder Wiederholung von Schreibzugriffen. Vollständige Chatverläufe
+und noch nicht vorbereitete Antworten werden damit nicht gespeichert.
+
+
 ## Echter Modelltest: Kontextfenster und Argumentkorrektur (28.11.2026)
 
 Qwen reproduzierte den Auftragsverlust nach Infoabruf bei nur 4096 Kontexttokens.

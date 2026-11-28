@@ -1,5 +1,34 @@
 # Sales: Deployment- und Betriebsstand
 
+## Sitzung und Entwurfssicherung: Generation 35 (28.11.2026)
+
+Publikation `0ff6bac2-625a-48c5-8686-987164c6bef2`, Snapshot
+`8d22f59c580da5635a297ba31e678c20b25d382d`.
+
+- Backend: `sha256:2b6f4c35032990a0354006a8738e8a15cbcb8de62eea349aaa55d79f5e9fb9ef`
+- Frontend: `sha256:c4e3c98f0b0d5a4e75afe37e1d4c0312e2e0fbc6aee1fa51bccf254146502e39`
+
+Live verifiziert: beide neuen Pods bereit, keine Löschmarkierung, Image-Digests
+entsprechen dem Beleg; Tabelle `sales_chat_drafts` vorhanden; öffentlicher
+HTTPS-Einstieg liefert 200. Plattform-Server bleibt Revision 130; die gemeinsame
+Frontend-Korrektur ist über das in Sales eingebundene npm-Paket ausgerollt.
+
+React 0.1.74 veröffentlicht und eingebunden. Sichtbare Tabs prüfen regelmäßig
+auf Token-Erneuerungsbedarf; lange Chat-Aufrufe fordern 240 Sekunden Restlaufzeit.
+Keine Änderung an Keycloak-Token-/SSO-Laufzeiten oder Identitätsprüfungen.
+Migration PersistSalesChatDrafts speichert unbestätigte Karten serverseitig je
+Mandant/Benutzer; erneute Anmeldung lädt diese Karten. Freigabe bleibt zehn Minuten
+gültig, kein automatisches Speichern. Beim Lesen werden Karten älter als 24 Stunden
+entfernt. Vollständige Chatverläufe sind nicht Teil dieser Wiederherstellung.
+
+Prüfungen: 167 gemeinsame React-Tests, Sales-Strategy-Checks mit PostgreSQL
+(inklusive Wiederherstellung, fremder Benutzer, abgelaufener Freigabe und Entfernen
+nach Bestätigung), Frontend-Build und lokaler Chrome-Test mit synthetischen Daten
+(Wiederherstellung, keine automatische Änderung, abgelaufene Karte, Bestätigen,
+Verwerfen). Kein automatisierter Live-Entra-Test; genauer terminaler Fehler der
+gemeldeten Abmeldung weiterhin nicht belegt. Bereits zuvor verlorene Karten lassen
+sich durch diese neue Tabelle nicht nachträglich rekonstruieren.
+
 ## Nachrichtenkontext und echter Qwen-Test: Generation 34 (28.11.2026)
 
 Publikation `39c75a96-9ce7-4abc-9975-2dec81c963b6`, Snapshot

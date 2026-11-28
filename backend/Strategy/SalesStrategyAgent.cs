@@ -133,6 +133,7 @@ internal sealed partial class SalesStrategyAgent(ISalesChatModelFactory models, 
         }
 
         var changes = new List<SalesPreparedChange>();
+        operations.SetQuestion(question);
         AIFunction[] functions = [.. tools.AsAgentTools(), .. operations.AsAgentTools(changes)];
         using var chat = new SalesFunctionInvokingClient(new SalesDraftCompletionClient(models.Create(selection), () => changes.Count > 0), functions.Select(f => f.Name).ToArray())
         { MaximumIterationsPerRequest = 10, TerminateOnUnknownCalls = false };

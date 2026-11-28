@@ -17,6 +17,7 @@ public static class SalesStrategyEndpoints
     {
         services.AddScoped<SalesStrategyTools>();
         services.AddScoped<SalesOperationsTools>();
+        services.AddScoped<SalesChatDraftStore>();
         services.TryAddScoped<TaskRuleService>();
         services.AddDataProtection();
         services.AddSignalR().AddHubOptions<SalesChatHub>(options => options.MaximumReceiveMessageSize = 96 * 1024);
@@ -93,8 +94,21 @@ public static class SalesStrategyEndpoints
                 return Results.Problem("Der Modellanbieter konnte die Frage nicht beantworten.", statusCode: 502);
             }
         });
-        group.MapPost("/changes/apply", async (SalesChangeApproval input, SalesOperationsTools tools, CancellationToken ct) =>
-            Results.Ok(await tools.ApplyAsync(input.Approval ?? "", ct))).RequireAuthorization(AiEnabledPolicy);
+        group.MapGet("/drafts", (SalesChatDraftStore drafts, CancellationToken ct) => drafts.ListAsync(ct)).RequireAuthorization(AiEnabledPolicy);
+        group.MapDelete("/drafts/{id:guid}", async (Guid id, SalesChatDraftStore drafts, CancellationToken ct) =>
+        { await drafts.RemoveAsync(id, null, ct); return Results.NoContent(); }).RequireAuthorization(AiEnabledPolicy);
+        group.MapPost("/changes/apply", async (SalesChangeApproval input, SalesOperationsTools tools, SalesChatDraftStore drafts,
+            ILogger<SalesStrategyAgent> logger, CancellationToken ct) =>
+        {
+            var result = await tools.ApplyAsync(input.Approval ?? "", ct);
+            try { await drafts.RemoveAsync(null, input.Approval, ct); }
+            catch (Exception error)
+            {
+                // The business change has already succeeded. A cleanup failure must not invite a repeated write.
+                logger.LogWarning("Applied sales change, but draft cleanup failed ({ErrorType}).", error.GetType().Name);
+            }
+            return Results.Ok(result);
+        }).RequireAuthorization(AiEnabledPolicy);
     }
 
     internal static Guid Tenant(HttpContext http) => IdentityPlatformTenantContext.Resolve(http).TenantId!.Value;

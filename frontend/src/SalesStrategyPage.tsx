@@ -23,7 +23,7 @@ type Signal = {
 type Signals = { worklistRefreshedAt: string | null; items: Signal[] }
 export type ModelStatus = { enabled: boolean; available: boolean; model: string | null }
 type Turn = { role: 'user' | 'assistant'; text: string }
-type Change = { title: string; details: string[]; approval: string }
+type Change = { title: string; details: string[]; approval: string | null; draftId?: string; question?: string; expired?: boolean }
 type ChatProgress = { kind: 'status' | 'step' | 'text'; text: string }
 
 const date = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', dateStyle: 'medium' })
@@ -50,6 +50,28 @@ export function SalesChatWidget({ model, initiallyOpen = false }: { model: Model
   const [steps, setSteps] = useState<string[]>([])
   const [partialAnswer, setPartialAnswer] = useState('')
   const pending = useRef<AbortController | null>(null)
+  const [restoring, setRestoring] = useState(true)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setRestoring(true)
+    setTurns([])
+    setChanges([])
+    if (!activeTenantId || !model.available) { setRestoring(false); return }
+    void authorizedFetch('/api/strategy/drafts', { signal: controller.signal }).then(async response => {
+      if (!response.ok) throw new Error('Gesicherte Entwürfe konnten nicht geladen werden.')
+      const drafts: { question: string; expired: boolean; change: Change }[] = await response.json()
+      if (controller.signal.aborted) return
+      setChanges(drafts.map(draft => ({ ...draft.change, question: draft.question, expired: draft.expired })))
+      const questions = [...new Set(drafts.map(draft => draft.question).filter(Boolean))].reverse()
+      setTurns(questions.flatMap(text => [{ role: 'user' as const, text },
+        { role: 'assistant' as const, text: 'Der unbestätigte Entwurf wurde wiederhergestellt. Bitte die Karte prüfen.' }]))
+      if (drafts.length) setChangeStatus('Unbestätigte Entwürfe wiederhergestellt.')
+    }).catch(error => {
+      if (!controller.signal.aborted) setAskError(error instanceof Error ? error.message : 'Entwürfe konnten nicht geladen werden.')
+    }).finally(() => { if (!controller.signal.aborted) setRestoring(false) })
+    return () => controller.abort()
+  }, [activeTenantId, authorizedFetch, model.available])
 
   useEffect(() => () => pending.current?.abort(), [])
 
@@ -80,7 +102,7 @@ export function SalesChatWidget({ model, initiallyOpen = false }: { model: Model
   async function ask(event: FormEvent) {
     event.preventDefault()
     const text = question.trim()
-    if (pending.current || !text || !model.available || !activeTenantId) return
+    if (pending.current || restoring || !text || !model.available || !activeTenantId) return
     const controller = new AbortController()
     pending.current = controller
     setAskError('')
@@ -93,7 +115,7 @@ export function SalesChatWidget({ model, initiallyOpen = false }: { model: Model
     setTurns(submitted)
     const connection = new HubConnectionBuilder()
       .withUrl(`${tenantApplicationPath.applicationBaseUrl.replace(/\/$/, '')}/api/strategy/hub`, {
-        accessTokenFactory: getAccessToken,
+        accessTokenFactory: () => getAccessToken(240),
         headers: { 'X-Tenant-Id': activeTenantId },
         transport: HttpTransportType.LongPolling,
         withCredentials: false,
@@ -142,7 +164,7 @@ export function SalesChatWidget({ model, initiallyOpen = false }: { model: Model
   }
 
   async function apply(change: Change) {
-    if (pending.current) return
+    if (pending.current || !change.approval) return
     const controller = new AbortController()
     pending.current = controller
     setBusy(true)
@@ -163,6 +185,19 @@ export function SalesChatWidget({ model, initiallyOpen = false }: { model: Model
       pending.current = null
       setBusy(false)
     }
+  }
+
+  async function discard(change: Change) {
+    if (busy) return
+    setBusy(true)
+    try {
+      if (change.draftId) {
+        const response = await authorizedFetch(`/api/strategy/drafts/${change.draftId}`, { method: 'DELETE' })
+        if (!response.ok) throw new Error('Der Entwurf konnte nicht verworfen werden.')
+      }
+      setChanges(items => items.filter(item => item !== change))
+    } catch (error) { setAskError(error instanceof Error ? error.message : 'Verwerfen fehlgeschlagen.') }
+    finally { setBusy(false) }
   }
 
   return createPortal(<div className="sales-chat-widget">
@@ -188,19 +223,22 @@ export function SalesChatWidget({ model, initiallyOpen = false }: { model: Model
             <strong>Vertriebsassistent</strong><p>{partialAnswer}</p>
           </div>}
         </div>}
-        {changes.map(change => <section className="sales-chat-change" key={change.approval}>
+        {changes.map(change => <section className="sales-chat-change" key={change.draftId ?? change.approval ?? change.title}>
           <h2>{change.title}</h2>
           <ul>{change.details.map((detail, index) => <li key={index}>{detail}</li>)}</ul>
           <div className="teams-actions">
-            <button type="button" className="primary-button" disabled={busy} onClick={() => void apply(change)}>Änderung bestätigen</button>
+            <button type="button" className="primary-button" disabled={busy || !change.approval} onClick={() => void apply(change)}>Änderung bestätigen</button>
             <button type="button" className="secondary-button" disabled={busy}
-              onClick={() => setChanges(items => items.filter(item => item.approval !== change.approval))}>Verwerfen</button>
+              onClick={() => void discard(change)}>Verwerfen</button>
           </div>
+          {change.expired && <p>Die Bestätigungsfrist ist abgelaufen. Der Entwurf bleibt erhalten.
+            {change.question && <button type="button" className="secondary-button" disabled={busy}
+              onClick={() => setQuestion(change.question!)}>Auftrag erneut zur Prüfung übernehmen</button>}</p>}
         </section>)}
         <form onSubmit={ask} className="sales-chat-form">
           <label htmlFor="sales-strategy-question">Nachricht</label>
           <textarea ref={input} id="sales-strategy-question" value={question} onChange={event => setQuestion(event.target.value)} maxLength={1200} rows={3} />
-          <button type="submit" className="primary-button" disabled={busy || !question.trim()}>Senden</button>
+          <button type="submit" className="primary-button" disabled={busy || restoring || !question.trim()}>Senden</button>
           {progress && <button type="button" className="secondary-button" onClick={() => pending.current?.abort()}>Antwort abbrechen</button>}
         </form>
         {turns.length === 0 && <div className="teams-actions" aria-label="Beispiele">
@@ -208,6 +246,7 @@ export function SalesChatWidget({ model, initiallyOpen = false }: { model: Model
             onClick={() => setQuestion(example)}>{example}</button>)}
         </div>}
         {busy && <p role="status">{progress || 'Wird verarbeitet …'}</p>}
+        {restoring && <p role="status">Gesicherte Entwürfe werden geladen …</p>}
         {changeStatus && <p role="status">{changeStatus}</p>}
         {askError && <p className="teams-error" role="alert">{askError}</p>}
       </> : <p>Bitte im Mandantenportal unter AppSettings Anbieter und Modell konfigurieren.</p>}

@@ -29,11 +29,11 @@ internal sealed partial class SalesOperationsTools
         AIFunctionFactory.Create(GetRuleAsync, GetRule, GetRuleInfo),
         AIFunctionFactory.Create(PreviewRuleAsync, PreviewRule, PreviewRuleInfo),
         AIFunctionFactory.Create(async (TaskRuleInput input, CancellationToken ct, Guid? ruleId = null) =>
-            Capture(changes, await PrepareRuleAsync(input, ct, ruleId)), PrepareRule, PrepareRuleInfo),
+            await Capture(changes, await PrepareRuleAsync(input, ct, ruleId)), PrepareRule, PrepareRuleInfo),
         AIFunctionFactory.Create(async (Guid ruleId, CancellationToken ct) =>
-            Capture(changes, await PrepareRuleActivationAsync(ruleId, ct)), ActivateRule, ActivateRuleInfo),
+            await Capture(changes, await PrepareRuleActivationAsync(ruleId, ct)), ActivateRule, ActivateRuleInfo),
         AIFunctionFactory.Create(async (Guid ruleId, CancellationToken ct) =>
-            Capture(changes, await PrepareRuleDeactivationAsync(ruleId, ct)), DeactivateRule, DeactivateRuleInfo)
+            await Capture(changes, await PrepareRuleDeactivationAsync(ruleId, ct)), DeactivateRule, DeactivateRuleInfo)
     ];
 
     private sealed record Field(string Key, string[] Sources, string[] Operators, string Meaning);

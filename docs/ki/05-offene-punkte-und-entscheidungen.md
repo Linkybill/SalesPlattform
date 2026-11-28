@@ -1248,3 +1248,11 @@ Speichern/Aktivieren, wenn noch keine Bestätigungskarte existiert. Sie erhält 
 vollständigen Nachrichtenkontext und ergänzt einen Systemhinweis zur Vorbereitung;
 sie führt keine Änderung selbst aus. Ein Modellturn wird vor der Ausgabe gepuffert,
 damit die nicht ausführbare Speicherfrage nicht vor der Korrektur angezeigt wird.
+## Chatentwürfe bei erneuter Anmeldung erhalten (28.11.2026)
+
+Unbestätigte Chatvorschläge werden serverseitig für denselben Mandanten und Benutzer
+gesichert und nach Wiederanmeldung erneut geladen. Kein Approval-Token in dauerhaftem
+Browser-Speicher. Ablauf und erneute Berechtigungsprüfung der bestehenden Bestätigung
+bleiben erhalten; keine automatische Wiederholung von Schreibaktionen. Verwerfen und
+erfolgreiches Bestätigen entfernen den gespeicherten Vorschlag. Vorschläge werden nicht
+dadurch zu gespeicherten oder aktiven Aufgabenfiltern.

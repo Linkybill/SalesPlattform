@@ -24,6 +24,7 @@ public sealed class SalesPlattformDbContext(DbContextOptions<SalesPlattformDbCon
     }
 
     public DbSet<HelloWorldRecord> HelloWorldRecords => Set<HelloWorldRecord>();
+    public DbSet<SalesChatDraft> SalesChatDrafts => Set<SalesChatDraft>();
     public DbSet<ApplicationSettingValueEntity> ApplicationSettingValues => Set<ApplicationSettingValueEntity>();
 
     public DbSet<IntegrationConnection> IntegrationConnections => Set<IntegrationConnection>();
@@ -125,6 +126,17 @@ public sealed class SalesPlattformDbContext(DbContextOptions<SalesPlattformDbCon
 
     protected override void ConfigurePlatformModel(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<SalesChatDraft>(entity =>
+        {
+            entity.ToTable("sales_chat_drafts");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Subject).HasMaxLength(256);
+            entity.Property(x => x.Question).HasMaxLength(1200);
+            entity.Property(x => x.Title).HasMaxLength(500);
+            entity.Property(x => x.DetailsJson).HasColumnType("jsonb");
+            entity.Property(x => x.ApprovalHash).HasMaxLength(64);
+            entity.HasIndex(x => new { x.TenantId, x.Subject, x.CreatedAt });
+        });
         modelBuilder.Entity<HelloWorldRecord>(entity =>
         {
             entity.ToTable("hello_world_records");
