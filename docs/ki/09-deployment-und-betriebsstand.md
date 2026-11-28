@@ -1,5 +1,20 @@
 # Sales: Deployment- und Betriebsstand
 
+## Empfehlungen für Aufgabenfälle: Generation 32 (28.11.2026)
+
+Publikation `a0c70542-d451-4cc3-97a9-99505a43d15e`, Snapshot
+`f5a149a0e674a494a981df4bf57b4d6d189b28d4`. Wissensversion `2026-11-28.2`
+empfiehlt Aufgabenfälle anhand Quelle und fachlichem Zweck; erläutert erste und
+erneute Erstellung sowie nötige CRM-Aktualisierung. Bestehende Auswahl wird
+bei anderen Änderungen erhalten. Keine Änderung der Erzeugungsengine.
+PostgreSQL-/MCP-/HTTP-/SignalR- und synthetische Agentenprüfungen bestanden.
+
+- Backend: `sha256:1167d32629980c67e33f897fa867a9dbe63af4a66a91f19e923e5e0e2e3c28d1`
+- Frontend: `sha256:6583e6d39aac2c4bb1aafd7850072f608fd81eb0827eccfac25c2052e00c4895`
+
+Beide neuen Pods mit diesen Digests bereit, öffentlicher Einstieg HTTP 200.
+Keine Live-Modellabnahme; angemeldete Browserautomation bleibt wie zuvor blockiert.
+
 ## Agentenwissen auf Abruf: Generation 31 (28.11.2026)
 
 Publikation `08101c5c-cddc-49df-8b4f-2f6407d860b3`, Working-Tree-Snapshot

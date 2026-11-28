@@ -184,9 +184,13 @@ foreach (var topic in new[] { "overview", "filters", "task_cases", "distribution
     var text = string.Join("\n", info.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(c => c.Text));
     using var document = JsonDocument.Parse(text);
     var knowledge = document.RootElement;
+    if (topic == "task_cases")
+        Check(knowledge.GetProperty("content").GetString()!.Contains("AUFGABENFALL AKTIV EMPFEHLEN")
+            && knowledge.GetProperty("content").GetString()!.Contains("Erledigen ohne aktualisierten"),
+            "Case guidance proposes recurrence and explains CRM update requirements.");
     Check(info.IsError != true && knowledge.GetProperty("topic").GetString() == topic
         && knowledge.GetProperty("content").GetString()!.Length < 6500
-        && knowledge.GetProperty("version").GetString() == "2026-11-28.1", "Knowledge topic is readable and bounded: " + topic);
+        && knowledge.GetProperty("version").GetString() == "2026-11-28.2", "Knowledge topic is readable and bounded: " + topic);
 }
 Check((await mcp.CallToolAsync("sales_model_info", new Dictionary<string, object?> { ["topic"] = "arbitrary-sql" })).IsError == true,
     "Unknown knowledge topics fail explicitly.");

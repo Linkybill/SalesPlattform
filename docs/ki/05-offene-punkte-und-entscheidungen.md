@@ -1205,3 +1205,10 @@ Ein kurzer Grundprompt verlangt vor entsprechenden Arbeiten den passenden Abruf.
 und aktuelle Pipeline-/Stufen-IDs. Technische Übersetzung übernimmt der Agent;
 fehlende fachliche Entscheidungen und bestätigungspflichtige Änderungen bleiben
 beim Benutzer. Werkzeugwissen wird nicht als dauerhaftes Gesprächsgedächtnis behauptet.
+## KI schlägt Aufgabenfälle vor (28.11.2026)
+
+Bei Filteranlage soll der Agent aus fachlichem Zweck, Quelle und erlaubten
+Fallfeldern einen konkreten Aufgabenfall empfehlen, statt die technische Auswahl
+vom Benutzer zu verlangen. Datenstruktur belegt Möglichkeiten, nicht die gewünschte
+Wiederholung: Empfehlung begründen und im bestätigungspflichtigen Vorschlag zeigen.
+Bestehende Fallfelder bei Änderungen ohne entsprechenden Auftrag erhalten.

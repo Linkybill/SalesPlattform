@@ -2,6 +2,13 @@
 
 ## Agentenwissen auf Abruf (28.11.2026)
 
+Wissensversion `2026-11-28.2`: Der Agent empfiehlt bei Filteranlage aktiv den
+Aufgabenfall: Vertragsende für Verlängerungen, letzter Kontakt für Kontaktzyklen,
+einmal je Lead für Erstansprache. Er erklärt erste/erneute Erstellung, nötige
+CRM-Aktualisierung und Sperre bei offenem oder bereits erledigtem gleichen Fall.
+Auswahl wird fachlich begründet zur Bestätigung vorgeschlagen, nicht eigenmächtig
+aktiviert. Bestehende Fallfelder bleiben bei anderen Änderungen erhalten.
+
 `sales_model_info(topic)` liefert versioniertes Fachwissen für `overview`,
 `filters`, `task_cases`, `distribution`, `assignments` und `tasks`. Chat und
 MCP-Prompts enthalten nur noch eine kurze Abruf-/Bestätigungsanweisung.

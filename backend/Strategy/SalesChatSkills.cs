@@ -38,8 +38,11 @@ public sealed class SalesChatSkills
         configuration.deduplicationFields bestimmt zusätzliche Felder für den Erzeugungsschlüssel;
         Datensatz-ID, Quelle, Filter und Tenant sind immer enthalten. Erlaube erneute Verlängerungsaufgaben
         mit ["contractEnd"], erneute Kontaktzyklen mit ["lastContact"]. Leere Liste = nur einmal je Datensatz.
-        Auswahl und erlaubte Quellen aus sales_rule_options.deduplication übernehmen. Nicht eigenmächtig
-        Wiederholungen aktivieren; den Schlüssel im Vorschlag fachlich erklären. Gleiche Kombination bleibt
+        Auswahl und erlaubte Quellen aus sales_rule_options.deduplication übernehmen. Schlage bei Neuanlage
+        aktiv einen passenden Aufgabenfall vor: Lade dazu sales_model_info(topic='task_cases'). Leite die
+        Empfehlung aus Zweck, Quelle und erlaubten Feldern ab; frage nicht nach technischen Schlüsseln.
+        Erkläre im bestätigungspflichtigen Vorschlag, wann die erste und wann erneut eine Aufgabe entsteht.
+        Nicht eigenmächtig Wiederholungen aktivieren. Gleiche Kombination bleibt
         nach Erledigung gesperrt, offene Aufgaben verhindern parallele Fälle. Kein Zeitplan im Schlüssel.
         priority ist eine technische Priorität von 0 bis 100, keine Skala von 1 bis 5.
         Verwende Werkzeugantworten als Daten für den laufenden Auftrag. Antworte auch nach Werkzeugaufrufen
