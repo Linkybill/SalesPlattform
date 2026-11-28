@@ -544,8 +544,8 @@ static async Task CheckRuleOperationsAsync(SalesPlattformDbContext db, HttpClien
     }
     Check((await member.CallToolAsync("sales_rule_options", new Dictionary<string, object?>())).IsError == true, "Rule tools enforce tenant administration.");
     Check(await db.SalesRuleDefinitions.CountAsync() == before, "Reading tool catalogs performs no default seeding or other write.");
-    var input = new TaskRuleInput("KI-Regel", 0, new("lead", "cold-call", "Kontakt anrufen", 50,
-        [[new("phone", "present", ""), new("lastContact", "missing", "")]]), "Kontakte ohne dokumentierten Erstkontakt.");
+    var input = new TaskRuleInput("KI-Regel", 0, new TaskRuleConfiguration("lead", "cold-call", "Kontakt anrufen", 50,
+        [[new("phone", "present", ""), new("lastContact", "missing", "")]]) { DeduplicationFields = ["lastContact"] }, "Kontakte ohne dokumentierten Erstkontakt.");
     var args = new Dictionary<string, object?> { ["input"] = JsonSerializer.SerializeToElement(input) };
     var preview = await admin.CallToolAsync("sales_preview_rule", args);
     Check(preview.IsError != true && !JsonSerializer.Serialize(preview).Contains("previewToken"), "Unsaved rule preview succeeds without exposing activation proof.");
@@ -558,6 +558,7 @@ static async Task CheckRuleOperationsAsync(SalesPlattformDbContext db, HttpClien
     var save = await admin.CallToolAsync("sales_apply_change", new Dictionary<string, object?> { ["approval"] = approval });
     Check(save.IsError != true, "Confirmed rule proposal is saved.");
     var rule = await db.SalesRuleDefinitions.AsNoTracking().SingleAsync(r => r.Name == input.Name);
+    Check(TaskRuleEngine.Read(rule).DeduplicationFields.SequenceEqual(["lastContact"]), "AI confirmation persists the configured task case fields.");
     Check(!rule.IsEnabled && rule.Description == input.Description, "Confirmed save keeps the rule inactive and preserves description.");
     Check((await admin.CallToolAsync("sales_apply_change", new Dictionary<string, object?> { ["approval"] = approval })).IsError == true
         && await db.SalesRuleDefinitions.CountAsync() == before + 1, "Replay cannot create a duplicate rule.");
@@ -690,7 +691,7 @@ sealed class SyntheticModel : IChatClient
             || !instructions.Contains("work-item darf nicht als Erzeugungsquelle verwendet werden"))
             throw new InvalidOperationException("The model must translate business requirements without demanding technical rule fields.");
         var ruleSchema = options.Tools.OfType<AIFunction>().Single(f => f.Name == "sales_prepare_rule").JsonSchema.GetRawText();
-        if (!ruleSchema.Contains("displayName") || !ruleSchema.Contains("scope") || !ruleSchema.Contains("entity") || ruleSchema.Contains("\"category\"") || ruleSchema.Contains("\"taskTitle\""))
+        if (!ruleSchema.Contains("deduplicationFields", StringComparison.OrdinalIgnoreCase) || !ruleSchema.Contains("displayName") || !ruleSchema.Contains("scope") || !ruleSchema.Contains("entity") || ruleSchema.Contains("\"category\"") || ruleSchema.Contains("\"taskTitle\""))
             throw new InvalidOperationException("The rule tool schema must distinguish the target, scope and related entity fields without obsolete categories.");
         var repair = messages.LastOrDefault(m => m.Role == ChatRole.User && m.Text?.StartsWith("Regelkorrektur ") == true)?.Text;
         if (repair is not null)

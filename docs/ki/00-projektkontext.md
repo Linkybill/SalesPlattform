@@ -1,5 +1,34 @@
 # Projektkontext
 
+## Aufgabenfall je Filter (28.11.2026)
+
+Der Filtereditor fragt „Was definiert einen neuen Aufgabenfall?“. Technisch
+konfiguriert `deduplicationFields` zusätzliche Felder neben der festen Basis
+Tenant + Filter-ID + Quelle + Datensatz-ID. Wählbar: letzter Kontakt, Status,
+bei Deals Pipeline/Stufe, bei Verträgen Vertragsende. Kein Ableiten aus allen
+Filterkriterien, kein freies SQL und kein zusätzlicher Zeitplan. Eine Stufe ist
+ein Zustandswert, keine ID eines wiederholten Stufeneintritts.
+
+DEFAULT-RENEWAL verwendet Vertragsende: gleicher Vertrag und gleiches Ende
+bleiben nach Erledigung gesperrt; ein neues Ende erlaubt im Vorlaufzeitraum
+einen neuen Fall. Ohne Zusatzfelder bleibt es bei einmal je Datensatz. Offene
+Aufgaben verhindern weiterhin parallele Aufgaben am selben Ziel. Fehlende Werte
+sind stabil, Feldreihenfolge und Umbenennung des Filters erzeugen keinen neuen Fall.
+Definitionen werden über die bestehenden KI-Werkzeuge erstellt und bearbeitet.
+
+Neue Aufgaben speichern Fallhash und ursprüngliche Feldwerte unveränderlich;
+ein tenantbezogener Unique-Index sichert den Hash. Migration
+`20261128204923_ConfigurableTaskGenerationKeys` übernimmt historische Werte aus
+Erzeugungsereignissen. Ohne belegbaren Feldstand bleibt die alte Sperre bestehen.
+Vorschau und Erzeugung vergleichen dieselben Werte, auch gegen erledigte Aufgaben.
+Ändern der Fallfelder deaktiviert den Filter und erfordert neue Vorschau/Aktivierung.
+
+Geprüft: 133 PostgreSQL-Prüfungen inklusive echter Altdatenmigration, neuer
+Vertragslaufzeit, Kontaktzyklus, offener Aufgaben und Unique-Index; 1.152 historische
+Bedingungsvergleiche; 47 Profilprüfungen; MCP/HTTP/SignalR/KI inklusive Speichern
+der Fallfelder; lokaler Browserablauf mit Auswahl, Speichern und Vorschauinvalidierung;
+Frontendbuild. Rolloutnachweis separat in `09-deployment-und-betriebsstand.md`.
+
 ## Aufgabenfilter und Verteilregeln getrennt (28.11.2026, neuer Stand)
 
 Dieser Abschnitt ersetzt die vorherige Vermischung von Aufgabenerzeugung und

@@ -21,6 +21,8 @@ public sealed record TaskRuleConfiguration(
     [property: Description("Technische Priorität als Ganzzahl von 0 bis 100, nicht 1 bis 5.")] int Priority,
     [property: Description("Fachliche Bedingungen selbst in ODER-Gruppen aus UND-Bedingungen übersetzen; Benutzer nicht nach groups oder JSON fragen.")] TaskRuleCondition[][] Groups)
 {
+    [Description("Zusätzliche Felder für eine einmalige Aufgabe je Wertekombination: lastContact, status, bei deal auch pipeline/stage, bei contract auch contractEnd. Tenant, Filter, Quelle und Datensatz-ID sind immer enthalten. Leer = einmal je Datensatz. Kein Zeitplan; Werte werden bei Erzeugung eingefroren.")]
+    public string[] DeduplicationFields { get; init; } = [];
     [JsonIgnore] public string Category { get; init; } = "";
     [JsonIgnore] public string TaskTitle { get; init; } = "";
     public TaskRuleConfiguration(string source, string category, string taskTitle, int priority, TaskRuleCondition[][] groups)
@@ -77,7 +79,9 @@ public static partial class TaskRuleEngine
         var legacy = Text("category") ?? TaskRuleDefaults.Definitions.FirstOrDefault(d => d.Code == rule.Code)?.Configuration.Category ?? "";
         return new TaskRuleConfiguration(Text("source")!, Text("scope") ?? (legacy == "renewal-conversation" ? "customer" : "acquisition"),
             Field("priority").GetInt32(), Field("groups").Deserialize<TaskRuleCondition[][]>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!)
-            { Category = legacy };
+            { Category = legacy, DeduplicationFields = Field("deduplicationFields").ValueKind == JsonValueKind.Undefined
+                ? rule.Code == "DEFAULT-RENEWAL" && Text("source") == "contract" ? ["contractEnd"] : []
+                : Field("deduplicationFields").Deserialize<string[]>()! };
     }
 
     public static void Validate(TaskRuleConfiguration config)
@@ -89,6 +93,14 @@ public static partial class TaskRuleEngine
             throw new ArgumentException("scope muss customer (Bestand) oder acquisition (Rest) sein.");
         if (config.Priority is < 0 or > 100)
             throw new ArgumentException("priority muss eine ganze Zahl zwischen 0 und 100 sein.");
+        if (config.DeduplicationFields is null || config.DeduplicationFields.Length > 5
+            || config.DeduplicationFields.Distinct().Count() != config.DeduplicationFields.Length
+            || config.DeduplicationFields.Any(field => field switch {
+                "status" or "lastContact" => config.Source == "work-item",
+                "pipeline" or "stage" => config.Source != "deal",
+                "contractEnd" => config.Source != "contract",
+                _ => true }))
+            throw new ArgumentException("Ungültige deduplicationFields: lastContact/status, bei Deals pipeline/stage und bei Verträgen contractEnd. Jedes Feld höchstens einmal; leere Liste bedeutet einmal je Datensatz.");
         if (config.Groups is null || config.Groups.Length is < 1 or > 8
             || config.Groups.Any(g => g is null || g.Length is < 1 or > 10)
             || config.Groups.Sum(g => g.Length) > 40)
@@ -228,13 +240,41 @@ public static partial class TaskRuleEngine
     }
 
     public static IQueryable<TaskRuleRow> Available(SalesPlattformDbContext db, SalesRuleDefinition rule, TaskRuleConfiguration config, DateTimeOffset now)
-        => Query(db, config, now).Where(row => !db.SalesWorkItems.Any(w => w.SourceRuleCode == rule.Code
-            && w.Relations.Any(r => r.RelationRole == "primary" && r.TargetType == config.Source && r.TargetId == row.Id))
+    {
+        var end = config.DeduplicationFields.Contains("contractEnd");
+        var contact = config.DeduplicationFields.Contains("lastContact");
+        var status = config.DeduplicationFields.Contains("status");
+        var pipeline = config.DeduplicationFields.Contains("pipeline");
+        var stage = config.DeduplicationFields.Contains("stage");
+        return Query(db, config, now).Where(row => !db.SalesWorkItems.Any(w => w.SourceRuleCode == rule.Code
+            && w.Relations.Any(r => r.RelationRole == "primary" && r.TargetType == config.Source && r.TargetId == row.Id)
+            && (!w.HasGenerationSnapshot || (!end || w.GenerationContractEndAt == row.EndAt)
+                && (!contact || w.GenerationLastContactAt == row.LastContactAt)
+                && (!status || w.GenerationStatus == row.Status)
+                && (!pipeline || w.GenerationPipelineId == row.PipelineId)
+                && (!stage || w.GenerationStageId == row.StageId)))
             && !db.SalesWorkItems.Any(w => (w.Status == "open" || w.Status == "scheduled" || w.Status == "snoozed")
                 && w.WorkItemType.StartsWith(WorkTypePrefix)
                 && w.Relations.Any(r => r.RelationRole == "primary" && r.TargetType == config.Source && r.TargetId == row.Id))
             && !db.SalesTaskAssignments.Any(a => a.TargetType == config.Source && a.TargetId == row.Id
                 && db.SalesWorkItems.Any(w => w.Id == a.WorkItemId && (w.Status == "open" || w.Status == "scheduled" || w.Status == "snoozed"))));
+    }
+
+    internal static string GenerationKey(Guid tenant, Guid filter, TaskRuleConfiguration config, TaskRuleRow row)
+    {
+        var values = config.DeduplicationFields.Order(StringComparer.Ordinal).Select(field => new {
+            field, value = field switch {
+                "contractEnd" => row.EndAt?.ToUniversalTime().ToString("O"),
+                "lastContact" => row.LastContactAt?.ToUniversalTime().ToString("O"),
+                "status" => row.Status, "pipeline" => row.PipelineId?.ToString("D"),
+                "stage" => row.StageId?.ToString("D"), _ => throw new ArgumentException("Unbekanntes Schlüsselfeld.") }
+        });
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { tenant, filter, config.Source, row.Id, values }))));
+    }
+
+    public static string DescribeCase(TaskRuleConfiguration config) => "Datensatz-ID" + string.Concat(config.DeduplicationFields.Select(field => " + " + (field switch {
+        "contractEnd" => "Vertragsende", "lastContact" => "Letzter Kontakt", "status" => "Status",
+        "pipeline" => "Pipeline", "stage" => "Pipeline-Stufe", _ => field })));
 
     // Called under the existing tenant planning lock. Never performs CRM writes.
     public static async Task<int> MaterializeAsync(SalesPlattformDbContext db, DateTimeOffset now, CancellationToken ct, IReadOnlySet<string>? applicableRules = null)
@@ -288,8 +328,12 @@ public static partial class TaskRuleEngine
             var matches = await available.OrderBy(r => r.Id).Take(500).ToArrayAsync(ct);
             foreach (var row in matches)
             {
-                var id = new Guid(MD5.HashData(Encoding.UTF8.GetBytes($"task-rule:{db.CurrentTenantId}:{rule.Id}:{config.Source}:{row.Id}")));
+                var key = GenerationKey(db.CurrentTenantId, rule.Id, config, row);
+                var id = new Guid(Convert.FromHexString(key)[..16]);
                 var work = new SalesWorkItem { Id = id, TenantId = db.CurrentTenantId,
+                    GenerationKey = key, HasGenerationSnapshot = true, GenerationContractEndAt = row.EndAt,
+                    GenerationLastContactAt = row.LastContactAt, GenerationStatus = row.Status,
+                    GenerationPipelineId = row.PipelineId, GenerationStageId = row.StageId,
                     WorkItemType = WorkTypePrefix + rule.Code, Status = "open",
                     Title = ($"{rule.Name.Trim()} · {row.Name}") is var title && title.Length > 500 ? title[..500] : title,
                     Reason = $"Eigene Regel „{rule.Name}“ (Version {rule.Version}). Pipeline: {row.Pipeline ?? "–"}; Stufe: {row.Stage ?? "–"}.",

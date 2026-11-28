@@ -1,5 +1,32 @@
 # Sales: Deployment- und Betriebsstand
 
+## Aufgabenfälle: Generation 29 (28.11.2026)
+
+Publikation `e7f1ffec-25d6-412f-9939-8c041c6b0fe1`, Working-Tree-Snapshot
+`dc9f498eca0494b798f6dca3b7105daa7850bf9e`, Generation **29 / Current**.
+Beide endgültigen Pods bereit, mit folgenden Digests:
+
+- Backend: `sha256:fefb2e4061b5be9c54739169691af78e234d24984dee6dd6099a93e7bfb613a6`
+- Frontend: `sha256:dfaa6107b132e8959391f88f59f6058ae4d04af5aa82036e37c2b3a56281ab64`
+
+Migration `20261128204923_ConfigurableTaskGenerationKeys` live angewendet;
+alle 211 bestehenden generierten Aufgaben besitzen den aus ihrem Erzeugungsereignis
+übernommenen Feldstand. HTTP 200, Bundle `index-DU5KC6lE.js` enthält
+„Was definiert einen neuen Aufgabenfall?“ und die konfigurierbaren Fallfelder.
+App-eigene Reconciliation-Revision nach Rollout erneuert; keine Shared-Jobtabellen
+bearbeitet. Kein Plattform-/Shared-Paket-Rollout.
+Nach dem angeforderten Abgleich ist die Reconciliation-Revision vollständig
+abgearbeitet; weiterhin genau 211 generierte Aufgaben, keine Duplikate durch
+die Umstellung. DEFAULT-RENEWAL speichert live `["contractEnd"]` als Fallfelder,
+andere bestehende Definitionen ihre unveränderte einmalige Datensatz-Basis.
+
+Lokale Nachweise: 133 PostgreSQL-Prüfungen inklusive Altdatenmigration,
+Wiederholungsfälle und Unique-Index; 1.152 historische Bedingungsvergleiche;
+47 Profilprüfungen; KI/MCP/HTTP/SignalR-Prüfungen einschließlich Fallfeldspeicherung;
+Browsertest für Auswahl, Speichern und Vorschauinvalidierung; Frontendbuild.
+Angemeldete Live-Browserautomation bleibt durch die frühere automatische
+Freigabeablehnung blockiert; keine behauptete visuelle Live-Abnahme.
+
 ## Aufgabenfilter / Verteilregeln: Generation 28 (28.11.2026)
 
 Publikation `7ecf73f9-2a7c-4509-8c57-348af3a890be`, Working-Tree-Snapshot

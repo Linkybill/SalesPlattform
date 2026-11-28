@@ -67,7 +67,18 @@ internal sealed partial class SalesOperationsTools
                 new { source = "contract", selects = "Aktive Verträge mit aktivem Kunden.",
                     contactAge = "Letzter Kundenkontakt.", result = "Neue Aufgabe am Vertrag; contractEnd withinDays filtert das Vertragsende." }
             },
-            unsupported = new[] { "Direkte contact-Quelle", "Freies SQL", "Empfänger oder Zeitplan in einer Regel", "Automatische Neuerzeugung erledigter Regel/Ziel-Paare" },
+            unsupported = new[] { "Direkte contact-Quelle", "Freies SQL", "Empfänger oder Zeitplan in einem Aufgabenfilter", "Neuerzeugung derselben erledigten Schlüsselkombination" },
+            deduplication = new {
+                fixedFields = new[] { "tenant", "filter", "source", "id" },
+                selectableFields = new[] {
+                    new { key = "lastContact", sources = new[] { "customer", "lead", "deal", "contract" } },
+                    new { key = "status", sources = new[] { "customer", "lead", "deal", "contract" } },
+                    new { key = "pipeline", sources = new[] { "deal" } },
+                    new { key = "stage", sources = new[] { "deal" } },
+                    new { key = "contractEnd", sources = new[] { "contract" } }
+                },
+                semantics = "configuration.deduplicationFields enthält zusätzliche Felder, leer = einmal je Datensatz. Je Wertekombination höchstens eine Aufgabe, auch nach Erledigung. Bei neuem Vertragsende contractEnd verwenden; für erneute Kontaktpause lastContact. Fehlende Werte sind ein eigener Wert, kein Zufallsschlüssel. Werte werden bei Erzeugung gespeichert; offene Aufgaben verhindern parallele Fälle. Keine Wiederholung allein durch Zeitablauf. Änderungen erfordern erneute Vorschau/Aktivierung."
+            },
             pipelines = pipelines.Skip(offset).Take(50), stages = stages.Skip(offset).Take(50),
             pipelineCount = pipelines.Length, stageCount = stages.Length, offset,
             nextOffset = offset + 50 < Math.Max(pipelines.Length, stages.Length) ? (int?)(offset + 50) : null,
@@ -155,10 +166,11 @@ internal sealed partial class SalesOperationsTools
             "withinDays" => "innerhalb der nächsten ", "olderThan" => "vor mindestens ", _ => c.Operator })
             + (c.Operator is "present" or "missing" ? "" : Value(c)) + (c.Operator is "olderThan" or "withinDays" ? " Tagen" : "");
         return [name, description ?? "", $"Aufgabenziel: {config.Source}; Regelbereich: {config.Scope}; Priorität: {config.Priority}.",
+            "Aufgabenfall: " + TaskRuleEngine.DescribeCase(config),
             .. config.Groups.Select((group, index) => $"{(index == 0 ? "Gruppe" : "ODER Gruppe")} {index + 1}: "
                 + string.Join(" UND ", group.Select(ConditionText))),
             config.Source == "work-item" ? "Ordnet vorhandene Vorgänge zu; erzeugt keine neuen Aufgaben."
-                : "Erzeugt pro Regel/Ziel höchstens einen Vorgang; maximal 500 neue Vorgänge je Lauf. Deals bleiben das Aufgabenziel." ];
+                : "Erzeugt je gespeichertem Aufgabenfall höchstens eine Aufgabe; geänderte Werte erlauben einen neuen Fall, sobald keine Aufgabe am Ziel offen ist. Maximal 500 neue Aufgaben je Lauf." ];
     }
 
     private async Task<object> ApplyRuleAsync(RuleChange change, CancellationToken ct)

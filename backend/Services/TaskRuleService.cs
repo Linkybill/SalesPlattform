@@ -162,7 +162,7 @@ public sealed class TaskRuleService(PlatformTenantDbContextFactory<SalesPlattfor
             protection.CreateProtector("Sales.TaskRules.Preview.v1").Protect(JsonSerializer.Serialize(proof)), now,
             config.Source == "work-item"
                 ? "Die Vorschau zeigt verfügbare, noch nicht zugewiesene Arbeitsvorgänge. Es werden keine neuen Vorgänge erzeugt. Höher priorisierte Zuordnungsregeln, Tagesziele und Branchenfilter können die tatsächliche Zuweisung begrenzen. Fälligkeit, Freigaben und Zielverfügbarkeit bleiben Bestandteil der Auswahl."
-                : "Treffer erfüllen mindestens eine ODER-Gruppe vollständig. Innerhalb jeder Gruppe gelten alle UND-Bedingungen. Bereits bearbeitete Ziele dieser Regel, offene eigene Regelaufgaben und offene Zuweisungen reduzieren die Anzahl neuer Vorgänge. Die Vorschau erzeugt keine Aufgaben; Daten und überlappende Regeln können die Anzahl bis zum nächsten Lauf verändern.");
+                : "Treffer erfüllen mindestens eine ODER-Gruppe vollständig. Innerhalb jeder Gruppe gelten alle UND-Bedingungen. Bereits vorhandene Aufgabenfälle einschließlich erledigter Aufgaben sowie offene Aufgaben am selben Datensatz reduzieren die Anzahl. Aufgabenfall: " + TaskRuleEngine.DescribeCase(config) + "." + " Geänderte Feldwerte erlauben neue Fälle, wenn keine Aufgabe mehr offen ist. Historische Aufgaben ohne gespeicherten Feldstand bleiben gesperrt. Die Vorschau erzeugt keine Aufgaben; Daten und überlappende Filter können die Anzahl bis zum nächsten Lauf verändern.");
     }
 
     public async Task<TaskRuleDto> SetActiveAsync(Guid id, TaskRuleActivation input, bool enabled, ClaimsPrincipal user, CancellationToken ct)

@@ -4004,6 +4004,28 @@ namespace SalesPlattform.Backend.Data.Migrations
                     b.Property<DateTimeOffset?>("DueAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("GenerationContractEndAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("GenerationKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("GenerationLastContactAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("GenerationPipelineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("GenerationStageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("GenerationStatus")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("HasGenerationSnapshot")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid?>("OwnerId")
                         .HasColumnType("uuid");
 
@@ -4062,6 +4084,9 @@ namespace SalesPlattform.Backend.Data.Migrations
                     b.HasIndex("OwnerId");
 
                     b.HasIndex("SourceRuleRunId");
+
+                    b.HasIndex("TenantId", "GenerationKey")
+                        .IsUnique();
 
                     b.HasIndex("TenantId", "PreviousWorkItemId");
 

@@ -35,7 +35,7 @@ public static class TaskRuleDefaults
     public static IReadOnlyList<Default> Definitions { get; } = [
         new("DEFAULT-RENEWAL", "Verlängerungsgespräch",
             "Erzeugt eine Aufgabe für aktive Verträge von Bestandskunden, deren Vertragsende in den nächsten 90 Tagen liegt. Die Aufgabe geht an den zugeordneten CRM-Kundenbesitzer. Die Frist ist im Filter editierbar.",
-            new("contract", "renewal-conversation", "Verlängerungsgespräch", 100, [[new("contractEnd", "withinDays", "90")]])),
+            new TaskRuleConfiguration("contract", "renewal-conversation", "Verlängerungsgespräch", 100, [[new("contractEnd", "withinDays", "90")]]) { DeduplicationFields = ["contractEnd"] }),
         new("DEFAULT-REACTIVATION", "Lead-Reaktivierungsanruf",
             "Erzeugt eine Aufgabe für aktive Leads mit Telefonnummer, deren letzter dokumentierter Kontakt mindestens 90 Tage zurückliegt. Kunden mit gewonnenem Deal sind ausgeschlossen. Die Kontaktpause ist im Filter editierbar.",
             new("lead", "lead-reactivation-call", "Lead-Reaktivierungsanruf", 90, [[new("lastContact", "olderThan", "90"), new("phone", "present", "")]])),
@@ -86,7 +86,8 @@ public static class TaskRuleDefaults
             }
             using var json = JsonDocument.Parse(rule.ParametersJson!);
             if (!json.RootElement.EnumerateObject().Any(p => p.Name.Equals("category", StringComparison.OrdinalIgnoreCase)
-                || p.Name.Equals("taskTitle", StringComparison.OrdinalIgnoreCase))) continue;
+                || p.Name.Equals("taskTitle", StringComparison.OrdinalIgnoreCase))
+                && json.RootElement.EnumerateObject().Any(p => p.Name.Equals("deduplicationFields", StringComparison.OrdinalIgnoreCase))) continue;
             rule.ParametersJson = JsonSerializer.Serialize(TaskRuleEngine.Read(rule));
             rule.Version++;
             rule.UpdatedAt = DateTimeOffset.UtcNow;

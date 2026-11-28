@@ -19,6 +19,7 @@ var options = new DbContextOptionsBuilder<SalesPlattformDbContext>()
 SalesPlattformDbContext Open(Guid id)
 { var db = new SalesPlattformDbContext(options); ((IPlatformTenantDbContext)db).SetPlatformTenant(id, true); return db; }
 await using var db = Open(tenant);
+await GenerationMigrationChecks.Run(db, Check);
 await db.Database.MigrateAsync();
 var pipeline = new SalesPipeline { Id = Guid.NewGuid(), TenantId = tenant, Key = "customers", Name = "Bestandskunden" };
 var stage = new SalesPipelineStage { Id = Guid.NewGuid(), TenantId = tenant, PipelineId = pipeline.Id, Key = "follow-up", Name = "Nachfassen", StageType = "open" };

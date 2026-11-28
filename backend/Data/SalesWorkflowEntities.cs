@@ -18,6 +18,13 @@ public sealed class SalesWorkItem : SalesEntity
     public decimal? PriorityScore { get; set; }
     public DateTimeOffset? PriorityCalculatedAt { get; set; }
     public string? SourceRuleCode { get; set; }
+    public string? GenerationKey { get; set; }
+    public bool HasGenerationSnapshot { get; set; }
+    public DateTimeOffset? GenerationContractEndAt { get; set; }
+    public DateTimeOffset? GenerationLastContactAt { get; set; }
+    public string? GenerationStatus { get; set; }
+    public Guid? GenerationPipelineId { get; set; }
+    public Guid? GenerationStageId { get; set; }
     public Guid? SourceRuleRunId { get; set; }
     public bool RequiresApproval { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }

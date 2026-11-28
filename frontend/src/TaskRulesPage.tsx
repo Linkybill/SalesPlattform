@@ -4,7 +4,7 @@ import './teams.css'
 import './taskRules.css'
 
 type Condition = { field: string; operator: string; value: string; entity?: string }
-type Configuration = { source: 'customer' | 'deal' | 'lead' | 'contract' | 'work-item'; scope: 'customer' | 'acquisition'; priority: number; groups: Condition[][] }
+type Configuration = { source: 'customer' | 'deal' | 'lead' | 'contract' | 'work-item'; scope: 'customer' | 'acquisition'; priority: number; groups: Condition[][]; deduplicationFields?: string[] }
 type Rule = { id: string; displayName: string; description?: string; code?: string; version: number; enabled: boolean; configuration: Configuration }
 type Catalog = { rules: Rule[]; pipelines: { id: string; name: string }[]; stages: { id: string; name: string; pipelineId: string }[] }
 type Draft = Omit<Rule, 'id'> & { id?: string }
@@ -23,6 +23,9 @@ const operators: Record<string, { key: string; name: string }[]> = {
   otherStep: [{ key: 'eq', name: 'ist' }], previousStep: [{ key: 'eq', name: 'ist' }], requiresApproval: [{ key: 'eq', name: 'ist' }],
 }
 const newCondition = (): Condition => ({ entity: 'target', field: 'lastContact', operator: 'missing', value: '' })
+const keyFields = { contractEnd: 'Vertragsende', lastContact: 'Letzter Kontakt', status: 'Status', pipeline: 'Pipeline', stage: 'Pipeline-Stufe' }
+const keyOptions = (source: string) => Object.entries(keyFields).filter(([key]) => key === 'contractEnd' ? source === 'contract' : ['pipeline', 'stage'].includes(key) ? source === 'deal' : true)
+const keyDescription = (config: Configuration) => ['Datensatz-ID', ...(config.deduplicationFields ?? []).map(key => keyFields[key as keyof typeof keyFields] ?? key)].join(' + ')
 
 export function TaskRulesPage() {
   const { authorizedFetch, activeTenantId, activeTenant, user } = useApplicationContext()
@@ -124,7 +127,7 @@ export function TaskRulesPage() {
       <details><summary>Erzeugung und Verteilung</summary>
         <p>Entwurf speichern → Vorschau prüfen → aktivieren. Jeder aktive Filter erzeugt automatisch passende Aufgaben, auch ohne Verteilregel. Filter enthalten weder Zeitplan noch Empfänger oder Tagesmenge. Verteilregeln legen anschließend die Anzahl je Filter fest; ihre Mitarbeiter- oder Zeitraumzuweisung bestimmt die Empfänger.</p>
         <p>Wähle die CRM-Datensätze zur Aufgabenerzeugung und kombiniere Filter auf Kunden, Leads und Deals desselben Kunden. UND-Bedingungen derselben Filterquelle treffen denselben Datensatz; zwischen Gruppen gilt ODER. Fehlende Werte erfüllen „ist nicht“ nicht.</p>
-        <p>Pro Filter und CRM-Datensatz entsteht höchstens ein Vorgang. Erledigte Vorgänge werden nicht automatisch neu erzeugt. Überlappungen werden nach Priorität geprüft; offene zugewiesene Ziele sind gesperrt. Alte Workflow-Vorgänge bleiben erhalten.</p>
+        <p>Jeder Aufgabenfall erzeugt höchstens eine Aufgabe, auch nach Erledigung. Die ausgewählten Felder bestimmen, wann ein neuer Fall entsteht, etwa bei einem neuen Vertragsende. Offene Aufgaben am selben Datensatz verhindern parallele Aufgaben. Alte Aufgaben bleiben erhalten.</p>
       </details>
       {error && <p role="alert" className="teams-error">{error}</p>}
       {notice && <p role="status">{notice}</p>}
@@ -138,6 +141,7 @@ export function TaskRulesPage() {
             <td>{sourceName(rule.configuration.source)}
               {rule.code?.startsWith('DEFAULT-') && <p>Standardfilter · {rule.code}</p>}
               {rule.description && <p>{rule.description}</p>}
+              {rule.configuration.source !== 'work-item' && <p>Aufgabenfall: {keyDescription(rule.configuration)}</p>}
               <details><summary>Gespeicherte Filterdefinition</summary><pre className="task-rule-definition">{JSON.stringify(rule.configuration, null, 2)}</pre></details></td>
             <td>{rule.enabled ? 'Aktiv' : 'Inaktiv / Entwurf'} · Version {rule.version}</td>
             <td><button className="secondary-button" disabled={busy || !!draft} onClick={() => edit(rule)}>{rule.configuration.source === 'work-item' ? 'Als CRM-Filter neu definieren' : 'Bearbeiten'}</button></td></tr>)}</tbody>
@@ -162,10 +166,20 @@ export function TaskRulesPage() {
             <option value="customer">Bestandskunden</option><option value="acquisition">Rest / Akquise</option></select>
           <p>{draft.configuration.scope === 'customer' ? 'Fest: mindestens ein gewonnener Deal am Kunden. Direkte Zuweisung über CRM-Besitzer.' : 'Fest: kein gewonnener Deal am Kunden. Verteilung über wirksame Ziele.'} Diese Voraussetzung gilt zusätzlich zu allen Filtergruppen.</p>
           <label htmlFor="rule-source">Für welche CRM-Datensätze sollen Aufgaben entstehen?</label>
-          <select id="rule-source" value={draft.configuration.source} onChange={e => config({ source: e.target.value as Configuration['source'], groups: [[newCondition()]] })}>
+          <select id="rule-source" value={draft.configuration.source} onChange={e => config({ source: e.target.value as Configuration['source'], groups: [[newCondition()]], deduplicationFields: [] })}>
             <option value="customer">Kunde</option><option value="deal">Deals – mit Pipeline und Stufe</option><option value="lead">Leads – mit Telefonnummer</option>
             <option value="contract">Verträge – mit Vertragsende</option></select>
           <p>Für jeden passenden Datensatz entsteht eine Aufgabe. Zusätzliche Bedingungen können Daten des verknüpften Kunden, seiner Deals und Leads einbeziehen. Es muss vorher keine Aufgabe existieren.</p>
+          <fieldset className="task-rule-case" aria-labelledby="generation-key-title">
+            <legend id="generation-key-title">Was definiert einen neuen Aufgabenfall?</legend>
+            <p>Die Datensatz-ID ist immer enthalten. Wähle zusätzliche Felder aus den oben gewählten CRM-Daten:</p>
+            {keyOptions(draft.configuration.source).map(([key, label]) => <label key={key} className="task-rule-confirm">
+              <input type="checkbox" aria-label={`${label} für den Aufgabenfall`} checked={(draft.configuration.deduplicationFields ?? []).includes(key)} onChange={e => config({
+                deduplicationFields: e.target.checked ? [...(draft.configuration.deduplicationFields ?? []), key] : (draft.configuration.deduplicationFields ?? []).filter(field => field !== key),
+              })} />{label}</label>)}
+            <p><strong>Aufgabenfall: {keyDescription(draft.configuration)}</strong></p>
+            <p>Für jede neue Kombination dieser Werte wird eine Aufgabe erstellt, sobald die Filterbedingungen erfüllt sind. Bereits bearbeitete Kombinationen werden nicht erneut angelegt. Ohne Zusatzfelder entsteht nur einmal eine Aufgabe je Datensatz. Eine noch offene Aufgabe verhindert eine parallele Aufgabe. Leere Feldwerte zählen als eigener Wert.</p>
+          </fieldset>
           <h3>Filter</h3><p>Alle Bedingungen einer Gruppe müssen zutreffen (UND). Eine passende Gruppe genügt (ODER). Bedingungen derselben Quelle treffen denselben Datensatz.</p>
           {draft.configuration.groups.map((group, gi) => <fieldset key={gi} className="task-rule-group">
             <legend>{gi > 0 ? 'ODER · ' : ''}Gruppe {gi + 1} · alle Bedingungen</legend>

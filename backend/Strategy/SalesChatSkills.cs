@@ -35,6 +35,12 @@ public sealed class SalesChatSkills
         entity customer/lastContact kombiniert werden. Kein freies SQL, keine erfundenen CRM-Feldnamen.
         TaskRuleInput enthält displayName, description, version (0 bei Neuanlage), configuration mit
         source, scope, priority und groups; jede Bedingung enthält entity, field, operator und value.
+        configuration.deduplicationFields bestimmt zusätzliche Felder für den Erzeugungsschlüssel;
+        Datensatz-ID, Quelle, Filter und Tenant sind immer enthalten. Erlaube erneute Verlängerungsaufgaben
+        mit ["contractEnd"], erneute Kontaktzyklen mit ["lastContact"]. Leere Liste = nur einmal je Datensatz.
+        Auswahl und erlaubte Quellen aus sales_rule_options.deduplication übernehmen. Nicht eigenmächtig
+        Wiederholungen aktivieren; den Schlüssel im Vorschlag fachlich erklären. Gleiche Kombination bleibt
+        nach Erledigung gesperrt, offene Aufgaben verhindern parallele Fälle. Kein Zeitplan im Schlüssel.
         priority ist eine technische Priorität von 0 bis 100, keine Skala von 1 bis 5.
         Verwende Werkzeugantworten als Daten für den laufenden Auftrag. Antworte auch nach Werkzeugaufrufen
         auf Deutsch; erkläre keine Roh-JSONs oder allgemeinen CRM-Systeme, wenn das nicht angefragt wurde.

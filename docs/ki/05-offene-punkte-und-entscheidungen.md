@@ -1,5 +1,23 @@
 # Offene Punkte, Entscheidungen und Status
 
+## Konfigurierbarer Erzeugungsschlüssel je Aufgabenfilter (28.11.2026)
+
+Bestätigte Bezeichnung in der Oberfläche: „Aufgabenfall“, mit der Frage
+„Was definiert einen neuen Aufgabenfall?“. Technisch bleibt es ein expliziter
+Schlüssel je Filter; er wird nicht automatisch aus allen Filterkriterien abgeleitet.
+
+Filter wählen zusätzliche CRM-Felder für die Eindeutigkeit einer Aufgabe.
+Tenant, Filter, Datenquelle und Datensatz-ID bilden immer die Basis, damit
+verschiedene Kunden nicht versehentlich dieselbe Aufgabe teilen. Wählbare
+Zusatzfelder sind letzter Kontakt, Status, Pipeline/Stufe (Deals) und Vertragsende
+(Verträge). Ohne Zusatzfelder gilt einmal je Datensatz; mit Zusatzfeldern einmal
+je Wertekombination. DEFAULT-RENEWAL verwendet Vertragsende. Werte werden bei
+Erzeugung unveränderlich gespeichert, nicht später aus dem CRM rekonstruiert.
+Auch erledigte Aufgaben sperren dieselbe Kombination. Offene Aufgaben am selben
+Ziel verhindern weiterhin parallele Aufgaben. Eine Schlüsseländerung benötigt
+erneute Vorschau/Aktivierung. Historische Erzeugungsereignisse liefern den
+Snapshot für Altdaten; ohne belegbaren Snapshot bleibt die Sperre konservativ.
+
 ## Aufgabenfilter erzeugen, Verteilregeln verteilen (28.11.2026)
 
 Verbindliche Korrektur: Aktive Aufgabenfilter erzeugen aus CRM-Datensätzen einen

@@ -14,7 +14,7 @@
 .task-rules-page .task-rule-dialog { box-sizing: border-box; width: min(64rem, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); max-height: calc(100dvh - 2rem); margin: auto; overflow: auto; }
 .task-rule-dialog::backdrop { background: rgb(0 0 0 / 55%); }
 .task-rules-page p { line-height: 1.6; }
-.task-rule-group { border: 1px solid var(--ip-border, #8094ad); border-radius: .5rem; padding: 1rem; min-width: 0; }
+.task-rule-group, .task-rule-case { border: 1px solid var(--ip-border, #8094ad); border-radius: .5rem; padding: 1rem; min-width: 0; }
 .task-rule-condition { display: grid; grid-template-columns: 2.5rem 1fr 1fr 1fr 1.2fr auto; gap: .6rem; align-items: center; margin-bottom: .7rem; }
 .task-rule-condition input { min-width: 0; }
 .task-rule-preview { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--ip-border, #8094ad); }

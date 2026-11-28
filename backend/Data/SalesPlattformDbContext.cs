@@ -614,6 +614,8 @@ public sealed class SalesPlattformDbContext(DbContextOptions<SalesPlattformDbCon
         workItem.Property(item => item.ClosureReason).HasMaxLength(60);
         workItem.Property(item => item.PriorityScore).HasPrecision(10, 2);
         workItem.Property(item => item.SourceRuleCode).HasMaxLength(50);
+        workItem.Property(item => item.GenerationKey).HasMaxLength(64);
+        workItem.HasIndex(item => new { item.TenantId, item.GenerationKey }).IsUnique();
         workItem.Property(item => item.CompletedBy).HasMaxLength(256);
         workItem.HasIndex(item => new { item.TenantId, item.Status, item.DueAt });
         workItem.HasIndex(item => new { item.TenantId, item.Status, item.AvailableFrom });
