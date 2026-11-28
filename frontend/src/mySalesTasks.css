@@ -1,0 +1,32 @@
+.my-tasks-browser {
+  display: grid;
+  grid-template-columns: minmax(210px, 260px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.my-tasks-navigation { display: flex; flex-direction: column; gap: 6px; }
+.my-tasks-navigation button {
+  width: 100%;
+  padding: 12px 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font: inherit;
+  color: var(--ip-text);
+  background: var(--ip-surface-raised);
+  border: 1px solid var(--ip-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.my-tasks-navigation button:hover { background: var(--ip-surface-hover); }
+.my-tasks-navigation button[aria-current] {
+  background: var(--ip-surface-selected);
+  border-color: var(--ip-accent);
+  color: var(--ip-accent-hover);
+  font-weight: 600;
+}
+.my-tasks-navigation button:focus-visible { outline: 2px solid var(--ip-accent); outline-offset: 2px; }
+.my-tasks-results { min-width: 0; }
+.my-tasks-results h2 { margin-top: 0; }
+@media (max-width: 760px) {
+  .my-tasks-browser { grid-template-columns: minmax(0, 1fr); }
+}

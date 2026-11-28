@@ -1,0 +1,183 @@
+using System.ComponentModel;
+using Microsoft.Extensions.AI;
+using ModelContextProtocol;
+using ModelContextProtocol.Server;
+using SalesPlattform.Backend.Services;
+
+namespace SalesPlattform.Backend.Strategy;
+
+internal sealed partial class SalesOperationsTools
+{
+    private const string RuleOptions = "sales_rule_options";
+    private const string ListRules = "sales_list_rules";
+    private const string GetRule = "sales_get_rule";
+    private const string PreviewRule = "sales_preview_rule";
+    private const string PrepareRule = "sales_prepare_rule";
+    private const string ActivateRule = "sales_prepare_rule_activation";
+    private const string DeactivateRule = "sales_prepare_rule_deactivation";
+    private const string RuleOptionsInfo = "Liefert erlaubte Aufgabenziele, Regelbereiche, kombinierbare Filterquellen, Felder und Operatoren und echte Pipeline-/Stufen-IDs für Aufgabenregeln. search filtert Pipeline- oder Stufennamen; offset blättert. Nur Mandantenadministratoren. Keine Schreibwirkung.";
+    private const string ListRulesInfo = "Listet gespeicherte Aufgabenregeln nach Name/Beschreibung, mit IDs, Version und Aktivstatus. Keine Schreibwirkung; offset blättert.";
+    private const string GetRuleInfo = "Lädt die vollständige gespeicherte Aufgabenregel samt Beschreibung, Filterdefinition und Version. Vor einer Änderung verwenden.";
+    private const string PreviewRuleInfo = "Prüft eine vollständige Regeldefinition ohne sie zu speichern. Für Änderungen ruleId und gelesene Version angeben; neue Regeln mit Version 0. Liefert Trefferzahl und höchstens fünf Beispiele mit Treffergründen.";
+    private const string PrepareRuleInfo = "Bereitet ausschließlich eine Auswahlregel vor: displayName, Beschreibung, Aufgabenziel, Regelbereich, Priorität 0–100 und Bedingungen. Keine Team-/Personenzuweisung, Aufgabenmenge oder Zeitplanung; diese nicht für die Regelanlage abfragen. Für Änderungen ruleId und aktuelle Version verwenden. Speichern erst nach Bestätigung; gespeicherte Regeln sind danach inaktiv. Aktivierung ist eine separate Aktion.";
+    private const string ActivateRuleInfo = "Prüft eine gespeicherte Regel erneut und bereitet ihre Aktivierung mit konkreter Definition und Trefferzahl zur ausdrücklichen Bestätigung vor. Speichert oder aktiviert selbst nichts.";
+    private const string DeactivateRuleInfo = "Bereitet die Deaktivierung einer gespeicherten Regel zur ausdrücklichen Bestätigung vor. Bestehende Zuweisungen bleiben erhalten.";
+
+    private AIFunction[] AsRuleTools(List<SalesPreparedChange> changes) => [
+        AIFunctionFactory.Create(RuleOptionsAsync, RuleOptions, RuleOptionsInfo),
+        AIFunctionFactory.Create(ListRulesAsync, ListRules, ListRulesInfo),
+        AIFunctionFactory.Create(GetRuleAsync, GetRule, GetRuleInfo),
+        AIFunctionFactory.Create(PreviewRuleAsync, PreviewRule, PreviewRuleInfo),
+        AIFunctionFactory.Create(async (TaskRuleInput input, CancellationToken ct, Guid? ruleId = null) =>
+            Capture(changes, await PrepareRuleAsync(input, ct, ruleId)), PrepareRule, PrepareRuleInfo),
+        AIFunctionFactory.Create(async (Guid ruleId, CancellationToken ct) =>
+            Capture(changes, await PrepareRuleActivationAsync(ruleId, ct)), ActivateRule, ActivateRuleInfo),
+        AIFunctionFactory.Create(async (Guid ruleId, CancellationToken ct) =>
+            Capture(changes, await PrepareRuleDeactivationAsync(ruleId, ct)), DeactivateRule, DeactivateRuleInfo)
+    ];
+
+    private sealed record Field(string Key, string[] Sources, string[] Operators, string Meaning);
+    private static readonly Field[] RuleFields = [
+        new("pipeline", ["deal"], ["eq", "neq"], "Pipeline-ID aus dem Katalog"),
+        new("stage", ["deal"], ["eq", "neq"], "Stufen-ID aus dem Katalog; PipelineId der Stufe beachten"),
+        new("industry", ["customer", "deal", "lead", "work-item"], ["eq", "neq"], "Exakter Branchenname, ohne Beachtung der Groß-/Kleinschreibung"),
+        new("status", ["customer", "deal", "lead", "work-item"], ["eq", "neq"], "Exakter Status des jeweiligen Quellobjekts; bei work-item z.B. open, scheduled, snoozed"),
+        new("lastContact", ["customer", "deal", "lead", "work-item"], ["olderThan", "present", "missing"], "olderThan: Tage als Zeichenkette 1–36500, mindestens so alt; fehlender Kontakt zählt nicht als alt. Bei deal Kundenkontakt, bei customer Kundenkontakt, sonst Lead-Kontakt"),
+        new("phone", ["lead", "work-item"], ["present", "missing"], "Telefonnummer des Lead-Ziels; value bei present/missing leer lassen"),
+        new("targetType", ["work-item"], ["eq", "neq"], "Zieltyp des Vorgangs, z.B. lead, contract, deal, offer, customer"),
+        new("workType", ["work-item"], ["eq", "neq"], "Technischer Vorgangstyp aus einer vorhandenen Regel oder Vorschau; nicht erfinden"),
+        new("sourceRule", ["work-item"], ["eq", "neq"], "Quellregel, z.B. R-06 für Vertragsverlängerung"),
+        new("otherStep", ["work-item"], ["eq"], "Anderer offener Folgeschritt: value true oder false als Zeichenkette"),
+        new("previousStep", ["work-item"], ["eq"], "Vorgänger vorhanden: value true oder false als Zeichenkette"),
+        new("requiresApproval", ["work-item"], ["eq"], "Freigabe erforderlich: value true oder false als Zeichenkette")
+    ];
+
+    [McpServerTool(Name = RuleOptions, ReadOnly = true), Description(RuleOptionsInfo)]
+    public async Task<object> RuleOptionsAsync(CancellationToken cancellationToken, string? search = null, int offset = 0)
+    {
+        var catalog = await rules.ListAsync(User, cancellationToken, initializeDefaults: false);
+        search = Search(search);
+        offset = Math.Clamp(offset, 0, 1000000);
+        var pipelines = catalog.Pipelines.Where(p => search is null || p.Name.Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var stages = catalog.Stages.Where(s => search is null || s.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
+            || catalog.Pipelines.Any(p => p.Id == s.PipelineId && p.Name.Contains(search, StringComparison.OrdinalIgnoreCase))).ToArray();
+        return new { sources = new[] { "customer", "deal", "lead", "work-item" }, fields = RuleFields,
+            scopes = new[] { "customer", "acquisition" }, entities = new[] { "target", "customer", "deal", "lead" },
+            sourceDetails = new[] {
+                new { source = "customer", selects = "Aktive Kunden; scope customer verlangt mindestens einen gewonnenen Deal, acquisition schließt solche Kunden aus.", contactAge = "Letzter Kundenkontakt.", result = "Aufgabe am Kunden." },
+                new { source = "deal", selects = "Offene Verkaufschancen in aktiven Pipelines/Stufen; abgeschlossene Deals und Endstufen ausgeschlossen.",
+                    contactAge = "Letzter Kontakt des zugehörigen Kunden.", result = "Aufgabe am Deal, keine automatische Ansprechpartnerauswahl." },
+                new { source = "lead", selects = "Aktive, nicht ausgeschlossene Leads.",
+                    contactAge = "Letzter Kontakt am Lead.", result = "Aufgabe am Lead." },
+                new { source = "work-item", selects = "Vorhandene, verfügbare Arbeitsvorgänge, keine neuen CRM-Datensätze.",
+                    contactAge = "Nur am zugehörigen Lead, nicht bei beliebigen Kunden-/Deal-Zielen.", result = "Auswahl vorhandener Vorgänge; Zuweisung gemäß festem Regelbereich." }
+            },
+            unsupported = new[] { "Direkte contact-Quelle", "Freies SQL", "Empfänger oder Zeitplan in einer Regel", "Automatische Neuerzeugung erledigter Regel/Ziel-Paare" },
+            pipelines = pipelines.Skip(offset).Take(50), stages = stages.Skip(offset).Take(50),
+            pipelineCount = pipelines.Length, stageCount = stages.Length, offset,
+            nextOffset = offset + 50 < Math.Max(pipelines.Length, stages.Length) ? (int?)(offset + 50) : null,
+            planning = new { ruleHasAssignee = false, ruleHasSchedule = false, ruleHasQuantity = false,
+                application = "Bestandskundenregeln: automatisch direkt an das eindeutige Mapping des CRM-Kundenbesitzers. Akquise: positive Mengen in Mitarbeiterzielen oder vorrangigen Zeitraumzielen. Regeln selbst enthalten keine Empfängerplanung." },
+            priority = new { minimum = 0, maximum = 100 },
+            semantics = "groups: ODER zwischen Gruppen, UND innerhalb jeder Gruppe. Höchstens 8 Gruppen, 10 Bedingungen je Gruppe, 40 insgesamt. Priorität 0–100. source bezeichnet das Aufgabenziel, entity pro Bedingung die Filterquelle. Kunden/Deals/Leads sind über denselben Kunden verknüpft. UND-Bedingungen derselben entity müssen denselben Datensatz treffen. Scope ist ein fester Filter außerhalb aller Gruppen: customer verlangt irgendeinen nicht gelöschten gewonnenen Deal; acquisition verlangt dessen Fehlen. displayName ist zugleich Kategoriename und Navigationstitel, keine separate category oder taskTitle. Ungleichheit trifft fehlende Werte nicht. Bei Deals bleiben Aufgaben am Deal; kein Ansprechpartner wird automatisch gewählt."
+        };
+    }
+
+    [McpServerTool(Name = ListRules, ReadOnly = true), Description(ListRulesInfo)]
+    public async Task<object> ListRulesAsync(CancellationToken cancellationToken, string? search = null, int offset = 0)
+    {
+        search = Search(search); offset = Math.Clamp(offset, 0, 1000000);
+        var found = (await rules.ListAsync(User, cancellationToken, initializeDefaults: false)).Rules
+            .Where(r => search is null || r.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || r.Description?.Contains(search, StringComparison.OrdinalIgnoreCase) == true).ToArray();
+        return new { total = found.Length, offset, nextOffset = offset + 20 < found.Length ? (int?)(offset + 20) : null,
+            rules = found.Skip(offset).Take(20).Select(r => new { r.Id, displayName = r.Name, r.Description, r.Version, r.Enabled, r.Code, r.Configuration.Source, r.Configuration.Scope }) };
+    }
+
+    [McpServerTool(Name = GetRule, ReadOnly = true), Description(GetRuleInfo)]
+    public Task<TaskRuleDto> GetRuleAsync(Guid ruleId, CancellationToken cancellationToken) => rules.GetAsync(ruleId, User, cancellationToken);
+
+    [McpServerTool(Name = PreviewRule, ReadOnly = true), Description(PreviewRuleInfo)]
+    public async Task<object> PreviewRuleAsync(TaskRuleInput input, CancellationToken cancellationToken, Guid? ruleId = null)
+        => PublicPreview(await rules.PreviewDraftAsync(ruleId, input, User, cancellationToken));
+
+    private static object PublicPreview(TaskRulePreview preview) => new { preview.Matches, preview.Available, preview.EvaluatedAt, preview.Explanation,
+        examples = preview.Examples.Take(5).Select(r => new { r.Name, r.Pipeline, r.Stage, r.Industry, r.Status, r.LastContactAt,
+            hasPhone = !string.IsNullOrWhiteSpace(r.Phone), r.TargetType, r.WorkType, r.SourceRule, r.MatchingGroups }) };
+
+    [McpServerTool(Name = PrepareRule, ReadOnly = true, UseStructuredContent = true), Description(PrepareRuleInfo)]
+    public async Task<SalesPreparedChange> PrepareRuleAsync(TaskRuleInput input, CancellationToken cancellationToken, Guid? ruleId = null)
+    {
+        var preview = await rules.PreviewDraftAsync(ruleId, input, User, cancellationToken);
+        var details = await RuleDetails(input.Name, input.Description, input.Configuration, cancellationToken);
+        return Prepare(ruleId is null ? "Aufgabenregel als Entwurf anlegen" : "Aufgabenregel bearbeiten und deaktivieren",
+            [.. details, $"Vorschau: {preview.Matches} Treffer; {preview.Available} mögliche Kandidaten. Stand {preview.EvaluatedAt:O}.",
+                "Bestätigung speichert einen inaktiven Entwurf. Eine bestehende aktive Regel wird dadurch deaktiviert. Aktivierung muss separat bestätigt werden."],
+            new Change(CurrentTenant(), Subject(), null, null, null,
+                new RuleChange("save", ruleId ?? Guid.NewGuid(), ruleId is null, input, null)));
+    }
+
+    [McpServerTool(Name = ActivateRule, ReadOnly = true, UseStructuredContent = true), Description(ActivateRuleInfo)]
+    public async Task<SalesPreparedChange> PrepareRuleActivationAsync(Guid ruleId, CancellationToken cancellationToken)
+    {
+        var rule = await rules.GetAsync(ruleId, User, cancellationToken);
+        if (rule.Enabled) throw new McpException("Diese Regel ist bereits aktiv.");
+        var preview = await rules.PreviewAsync(ruleId, User, cancellationToken);
+        return Prepare("Aufgabenregel aktivieren", [.. await RuleDetails(rule.Name, rule.Description, rule.Configuration, cancellationToken),
+            $"Version {rule.Version}; Vorschau: {preview.Matches} Treffer, {preview.Available} mögliche Kandidaten ({preview.EvaluatedAt:O}).",
+            preview.Explanation, rule.Configuration.Scope == "customer" ? "Bestandskundenaufgaben werden automatisch erzeugt und dem CRM-Kundenbesitzer über das eindeutige Mapping zugewiesen." : "Akquiseregeln werden mit positiver Tagesmenge in wirksamen Mitarbeiter- oder Zeitraumzielen angewendet."],
+            new Change(CurrentTenant(), Subject(), null, null, null,
+                new RuleChange("activate", ruleId, false, null, new(rule.Version, preview.PreviewToken))));
+    }
+
+    [McpServerTool(Name = DeactivateRule, ReadOnly = true, UseStructuredContent = true), Description(DeactivateRuleInfo)]
+    public async Task<SalesPreparedChange> PrepareRuleDeactivationAsync(Guid ruleId, CancellationToken cancellationToken)
+    {
+        var rule = await rules.GetAsync(ruleId, User, cancellationToken);
+        if (!rule.Enabled) throw new McpException("Diese Regel ist bereits inaktiv.");
+        return Prepare("Aufgabenregel deaktivieren", [rule.Name, $"Version {rule.Version}", rule.Description ?? "",
+            "Die Regel wird nicht weiter angewendet. Bereits zugewiesene Aufgaben bleiben erhalten."],
+            new Change(CurrentTenant(), Subject(), null, null, null,
+                new RuleChange("deactivate", ruleId, false, null, new(rule.Version, null))));
+    }
+
+    private async Task<string[]> RuleDetails(string name, string? description, TaskRuleConfiguration config, CancellationToken ct)
+    {
+        var catalog = await rules.ListAsync(User, ct, initializeDefaults: false);
+        string Value(TaskRuleCondition condition) => condition.Field switch {
+            "pipeline" => catalog.Pipelines.FirstOrDefault(p => p.Id == Guid.Parse(condition.Value))?.Name ?? condition.Value,
+            "stage" => catalog.Stages.FirstOrDefault(s => s.Id == Guid.Parse(condition.Value)) is { } stage
+                ? $"{catalog.Pipelines.FirstOrDefault(p => p.Id == stage.PipelineId)?.Name} / {stage.Name}" : condition.Value,
+            _ => condition.Value
+        };
+        string FieldLabel(string key) => key switch {
+            "pipeline" => "Pipeline", "stage" => "Stufe", "industry" => "Branche", "status" => "Status",
+            "lastContact" => "Letzter Kontakt", "phone" => "Telefonnummer", "targetType" => "Zieltyp",
+            "workType" => "Vorgangstyp", "sourceRule" => "Quellregel", "otherStep" => "Anderer offener Folgeschritt",
+            "previousStep" => "Vorgänger vorhanden", "requiresApproval" => "Freigabe erforderlich", _ => key };
+        string ConditionText(TaskRuleCondition c) => $"{c.Entity}: {FieldLabel(c.Field)} " + (c.Operator switch {
+            "eq" => "ist ", "neq" => "ist nicht ", "present" => "vorhanden", "missing" => "fehlt",
+            "olderThan" => "vor mindestens ", _ => c.Operator })
+            + (c.Operator is "present" or "missing" ? "" : Value(c)) + (c.Operator == "olderThan" ? " Tagen" : "");
+        return [name, description ?? "", $"Aufgabenziel: {config.Source}; Regelbereich: {config.Scope}; Priorität: {config.Priority}.",
+            .. config.Groups.Select((group, index) => $"{(index == 0 ? "Gruppe" : "ODER Gruppe")} {index + 1}: "
+                + string.Join(" UND ", group.Select(ConditionText))),
+            config.Source == "work-item" ? "Ordnet vorhandene Vorgänge zu; erzeugt keine neuen Aufgaben."
+                : "Erzeugt pro Regel/Ziel höchstens einen Vorgang; maximal 500 neue Vorgänge je Lauf. Deals bleiben das Aufgabenziel." ];
+    }
+
+    private async Task<object> ApplyRuleAsync(RuleChange change, CancellationToken ct)
+    {
+        TaskRuleDto saved;
+        if (change.Action == "save" && change.Input is { } input)
+            saved = await rules.SaveAsync(change.Create ? null : change.Id, input, User, ct, change.Create ? change.Id : null);
+        else if (change.Action is "activate" or "deactivate" && change.Activation is { } activation)
+            saved = await rules.SetActiveAsync(change.Id, activation, change.Action == "activate", User, ct);
+        else throw new McpException("Der Regelvorschlag ist unvollständig.");
+        return new { saved.Id, saved.Version, saved.Enabled,
+            message = change.Action == "save" ? $"Regel „{saved.Name}“ wurde als inaktiver Entwurf gespeichert. Aktivierung bitte separat bestätigen."
+                : $"Regel „{saved.Name}“ wurde {(saved.Enabled ? "aktiviert" : "deaktiviert")}." };
+    }
+
+    private sealed record RuleChange(string Action, Guid Id, bool Create, TaskRuleInput? Input, TaskRuleActivation? Activation);
+}

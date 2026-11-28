@@ -6,7 +6,7 @@ using SalesPlattform.Backend.Data;
 
 namespace SalesPlattform.Backend.Services;
 
-public sealed record TaskGoalType(string Key, string Name);
+public sealed record TaskGoalType(string Key, string Name, string? Description = null);
 public sealed record TaskGoalItemDto(string TaskType, int? SharePercent, int? MinutesPerTask, int DailyTarget, int? Priority);
 public sealed record SaveTaskGoalProfileRequest(string Name, int? DailyCapacityMinutes, TaskGoalItemDto[] Items, Guid? Revision, string[]? Industries = null);
 public sealed record TaskGoalProfileDto(Guid Id, string Name, int DailyCapacityMinutes, Guid Revision, TaskGoalItemDto[] Items, string[] Industries);
@@ -39,6 +39,12 @@ public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesP
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
+    public async Task<TaskGoalType[]> RulesAsync(CancellationToken ct)
+    {
+        await using var session = await factory.OpenReadOnlyAsync(ct);
+        return await TaskRuleGoals.OptionsAsync(session.Context, ct);
+    }
+
     internal static string[] NormalizeIndustries(string[]? values)
     {
         if (values is null) return [];
@@ -60,9 +66,9 @@ public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesP
             throw new ArgumentException("Bitte einen Profilnamen mit 1 bis 200 Zeichen eingeben.");
         if (request.DailyCapacityMinutes is < 1 or > 1440)
             throw new ArgumentException("Die Tageskapazität muss zwischen 1 und 1440 Minuten liegen.");
-        if (request.Items is null || request.Items.Length != Types.Count || request.Items.Any(i => i is null)
-            || !request.Items.Select(i => i.TaskType).ToHashSet().SetEquals(Types.Select(t => t.Key)))
-            throw new ArgumentException("Jeder feste Aufgabentyp muss genau einmal enthalten sein.");
+        if (request.Items is null || request.Items.Length is < 1 or > 500 || request.Items.Any(i => i is null || string.IsNullOrWhiteSpace(i.TaskType))
+            || request.Items.Select(i => TaskRuleGoals.Code(i.TaskType)).Distinct().Count() != request.Items.Length)
+            throw new ArgumentException("Bitte jede ausgewählte Regel genau einmal angeben.");
         if (request.Items.Any(i => i.DailyTarget is < 0 or > 10000))
             throw new ArgumentException("Das Tagesziel muss zwischen 0 und 10000 liegen.");
         if (request.Items.Any(i => i.SharePercent is < 0 or > 100 || i.MinutesPerTask is < 1 or > 1440 || i.Priority is < 1 or > 4))
@@ -75,6 +81,8 @@ public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesP
         SaveTaskGoalProfileRequest request, CancellationToken ct)
     {
         Validate(request);
+        await TaskRuleGoals.ValidateAsync(db, request.Items.Select(i => new DailyTaskGoal(i.TaskType, i.DailyTarget)).ToArray(), ct);
+        request = request with { Items = request.Items.Select(i => i with { TaskType = TaskRuleGoals.Code(i.TaskType) }).ToArray() };
         TaskGoalProfile profile;
         if (id is { } profileId)
         {
@@ -92,15 +100,21 @@ public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesP
         if (request.Industries is not null) profile.Industries = NormalizeIndustries(request.Industries);
         if (request.DailyCapacityMinutes is int capacity) profile.DailyCapacityMinutes = capacity;
         profile.Revision = Guid.NewGuid();
+        foreach (var removed in profile.Items.Where(i => !request.Items.Any(v => v.TaskType == TaskRuleGoals.Code(i.TaskType))).ToArray())
+        {
+            profile.Items.Remove(removed);
+            db.TaskGoalProfileItems.Remove(removed);
+        }
         foreach (var value in request.Items)
         {
-            var item = profile.Items.SingleOrDefault(i => i.TaskType == value.TaskType);
+            var item = profile.Items.SingleOrDefault(i => TaskRuleGoals.Code(i.TaskType) == value.TaskType);
             if (item is null)
             {
                 item = new TaskGoalProfileItem { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, ProfileId = profile.Id, TaskType = value.TaskType };
                 profile.Items.Add(item);
                 db.TaskGoalProfileItems.Add(item);
             }
+            item.TaskType = value.TaskType;
             if (value.SharePercent is int share) item.SharePercent = share;
             if (value.MinutesPerTask is int minutes) item.MinutesPerTask = minutes;
             item.DailyTarget = value.DailyTarget;
@@ -111,7 +125,6 @@ public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesP
     }
 
     private static TaskGoalProfileDto Describe(TaskGoalProfile p) => new(p.Id, p.Name, p.DailyCapacityMinutes, p.Revision,
-        Types.Select(t => p.Items.Single(i => i.TaskType == t.Key))
-            .Select(i => new TaskGoalItemDto(i.TaskType, i.SharePercent, i.MinutesPerTask, i.DailyTarget, i.Priority)).ToArray(),
+        p.Items.Select(i => new TaskGoalItemDto(TaskRuleGoals.Code(i.TaskType), i.SharePercent, i.MinutesPerTask, i.DailyTarget, i.Priority)).ToArray(),
         p.Industries);
 }

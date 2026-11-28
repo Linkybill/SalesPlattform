@@ -5,7 +5,7 @@ import { SalesTaskPlansPanel } from './SalesTaskPlansPanel'
 import './teams.css'
 import './taskGoalProfiles.css'
 
-export type TaskType = { key: string; name: string }
+export type TaskType = { key: string; name: string; description?: string }
 export type Goal = { taskType: string; dailyTarget: number }
 export type Profile = { id: string; name: string; revision: string; items: Goal[]; industries: string[] }
 type Draft = Omit<Profile, 'id' | 'revision'> & { id?: string; revision?: string }
@@ -34,7 +34,7 @@ export function TaskGoalProfilesPage() {
     try {
       const responses = await Promise.all([
         authorizedFetch('/api/task-goal-profiles', { signal: controller.signal }),
-        authorizedFetch('/api/task-goal-profiles/types', { signal: controller.signal }),
+        authorizedFetch('/api/task-goal-profiles/rules', { signal: controller.signal }),
         authorizedFetch('/api/task-goal-profiles/industries', { signal: controller.signal }),
       ])
       if (responses.some(r => !r.ok)) throw new Error()
@@ -53,7 +53,8 @@ export function TaskGoalProfilesPage() {
   function edit(profile?: Profile) {
     setNotice('')
     setFormError('')
-    setDraft(profile ? { id: profile.id, revision: profile.revision, name: profile.name, industries: profile.industries, items: profile.items.map(({ taskType, dailyTarget }) => ({ taskType, dailyTarget })) } : {
+    setDraft(profile ? { id: profile.id, revision: profile.revision, name: profile.name, industries: profile.industries,
+      items: [...profile.items.filter(i => types.some(t => t.key === i.taskType)), ...types.filter(t => !profile.items.some(i => i.taskType === t.key)).map(t => ({ taskType: t.key, dailyTarget: 0 }))] } : {
       name: '', industries: [], items: types.map(t => ({ taskType: t.key, dailyTarget: 0 })),
     })
   }
@@ -91,10 +92,11 @@ export function TaskGoalProfilesPage() {
   return <main className="sales-page teams-page goal-profiles-page">
     <section className="sales-panel">
       <div className="teams-heading"><div><p className="sales-eyebrow">VERTRIEBSORGANISATION</p><h1>Aufgabenzielprofile</h1>
-        <p>Vorlagen für Tagesziele, zum Beispiel Junior oder Senior.</p></div>
+        <p>Vorlagen mit Tagesmengen je Akquiseregel. Aktive Zeitraumziele haben Vorrang vor Mitarbeiterzielen. Bestandskundenaufgaben werden unabhängig davon direkt über das CRM-Mapping zugewiesen; frühere Bestandskundenmengen werden nicht mehr angewendet.</p></div>
         {canManage && !draft && <button type="button" className="primary-button" disabled={loading || !!error || !types.length} onClick={() => edit()}>Profil anlegen</button>}
       </div>
       {!canManage && <p>Profile werden von der Mandantenadministration gepflegt.</p>}
+      {canManage && <p>Eigene Auswahl nach Pipeline oder Stufe konfigurierst du im Navigationspunkt „Aufgabenregeln“.</p>}
       {notice && <p role="status">{notice}</p>}
     </section>
 
@@ -105,11 +107,11 @@ export function TaskGoalProfilesPage() {
           <label htmlFor="goal-name">Profilname</label>
           <input id="goal-name" autoFocus required maxLength={200} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} placeholder="Zum Beispiel Junior" />
           <IndustrySelection options={industries} selected={draft.industries} onChange={value => setDraft({ ...draft, industries: value })} />
-          <p>Gib für jeden Aufgabentyp die gewünschte Anzahl pro Tag ein. Mit 0 setzt du für diesen Typ kein Ziel.</p>
+          <p>Wähle die Regeln über ihre Tagesmenge aus. Mit 0 wird die Regel nicht angewendet. Inaktive Regeln werden auch bei einer positiven Menge übersprungen.</p>
           <div className="teams-table-scroll"><table className="teams-table goal-editor-table">
-            <thead><tr><th>Aufgabentyp</th><th>Anzahl pro Tag</th></tr></thead>
+            <thead><tr><th>Regel</th><th>Anzahl pro Tag</th></tr></thead>
             <tbody>{draft.items.map(item => <tr key={item.taskType}>
-              <th scope="row">{typeName(item.taskType)}</th>
+              <th scope="row">{typeName(item.taskType)}<p>{types.find(t => t.key === item.taskType)?.description}</p></th>
               <td><input type="number" required step={1} min={0} max={10000}
                 aria-label={`${typeName(item.taskType)}: Anzahl pro Tag`}
                 value={Number.isNaN(item.dailyTarget) ? '' : item.dailyTarget}
@@ -133,12 +135,16 @@ export function TaskGoalProfilesPage() {
         : profiles.length === 0 ? <p>Noch keine Aufgabenzielprofile erfasst.</p> : visible.length === 0 ? <p>Keine Profile zur Suche gefunden.</p>
         : <div className="teams-table-scroll"><table className="teams-table"><thead><tr><th>Profil</th><th>Tagesziele</th><th>Branchen</th>{canManage && <th>Aktionen</th>}</tr></thead>
           <tbody>{visible.map(p => <tr key={p.id}><th scope="row">{p.name}</th>
-            <td><ul>{p.items.map(i => <li key={i.taskType}>{typeName(i.taskType)}: <strong>{i.dailyTarget}</strong> / Tag</li>)}</ul></td>
+            <td><ul>{p.items.filter(i => types.some(t => t.key === i.taskType)).map(i => <li key={i.taskType}>{typeName(i.taskType)}: <strong>{i.dailyTarget}</strong> / Tag</li>)}</ul></td>
             <td>{p.industries.length ? p.industries.join(', ') : 'Alle'}</td>
             {canManage && <td><button type="button" className="secondary-button" disabled={!!draft} aria-label={`Profil ${p.name} bearbeiten`} onClick={() => edit(p)}>Bearbeiten</button></td>}
           </tr>)}</tbody></table></div>}
     </section>
+    {!loading && !error && <section className="sales-panel"><h2>Was bedeuten die Regeln?</h2>
+      {types.map(rule => <details key={rule.key}><summary>{rule.name}</summary><p>{rule.description || 'Keine Beschreibung hinterlegt.'}</p></details>)}
+      <p>Die Regel bestimmt die passenden Vorgänge. Das Profil legt die Menge pro Regel fest. Persönliche Mitarbeiterziele gelten dauerhaft; ein aktiver Zeitraum ersetzt sie für seine Zielgruppe. Bereits heute zugewiesene Aufgaben zählen weiter gegen die Tagesmenge.</p>
+    </section>}
     {canManage && !loading && !error && types.length > 0 &&
-      <SalesTaskPlansPanel profiles={profiles} types={types} industries={industries} />}
+      <SalesTaskPlansPanel profiles={profiles.map(p => ({ ...p, items: p.items.filter(i => types.some(t => t.key === i.taskType)) }))} types={types} industries={industries} />}
   </main>
 }

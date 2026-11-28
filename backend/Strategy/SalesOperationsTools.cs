@@ -13,8 +13,8 @@ namespace SalesPlattform.Backend.Strategy;
 internal sealed record SalesPreparedChange(string Title, string[] Details, string? Approval);
 
 [McpServerToolType]
-internal sealed class SalesOperationsTools(IHttpContextAccessor accessor, SalesTeamService teams,
-    SalesTaskPlanningService planning, TaskGoalProfileService profiles, IDataProtectionProvider dataProtection)
+internal sealed partial class SalesOperationsTools(IHttpContextAccessor accessor, SalesTeamService teams,
+    SalesTaskPlanningService planning, TaskGoalProfileService profiles, IDataProtectionProvider dataProtection, TaskRuleService rules)
 {
     private const string People = "sales_find_people";
     private const string Users = "sales_find_users";
@@ -27,9 +27,9 @@ internal sealed class SalesOperationsTools(IHttpContextAccessor accessor, SalesT
     private const string UsersInfo = "Sucht aktive Sales-Benutzer mit firstName, lastName oder beiden Feldern. Liefert Benutzerobjekte mit id, firstName, lastName und email. Suche selbst, sobald ein Name genannt wird.";
     private const string TasksInfo = "Listet offene Sales-Aufgaben, optional mit CRM-erledigten Aufgaben (includeCompleted). Ohne Filter zeigt es die eigenen. Setze onlyUnassigned=true für ausschließlich unverteilte Aufgaben.";
     private const string UserTasksInfo = "Listet Aufgaben eines aktiven Sales-Benutzers. Nutze entweder userId aus sales_find_users oder direkt firstName und lastName. Bei mehreren Benutzern wird die Auswahl zurückgegeben.";
-    private const string PlanOptionsInfo = "Liefert heutiges Datum in Europe/Berlin sowie erlaubte Aufgabentypen und Branchen für Tagesprofile.";
+    private const string PlanOptionsInfo = "Liefert heutiges Datum in Europe/Berlin sowie Regelcodes, Titel und Branchen für Tagesprofile. taskTypes.key ist der Regelcode für goals.taskType.";
     private const string AssignmentInfo = "Bereitet die Zuweisung konkret ausgewählter Aufgaben an einen aktiven Sales-Benutzer vor. Erst eine Bestätigung speichert die Änderung.";
-    private const string DailyPlanInfo = "Bereitet ein mandantenweites Tagesprofil für heute vor. Tagesmengen in Stück für alle Aufgabentypen angeben. Erst eine Bestätigung speichert das Profil.";
+    private const string DailyPlanInfo = "Bereitet ein mandantenweites Tagesprofil für heute vor. In goals.taskType den Regelcode aus sales_daily_plan_options und eine Tagesmenge je ausgewählter Regel angeben. Nur enthaltene aktive Regeln mit positiver Menge werden angewendet. Erst eine Bestätigung speichert das Profil.";
     private readonly ITimeLimitedDataProtector approvals = dataProtection.CreateProtector("sales-chat-approval-v1").ToTimeLimitedDataProtector();
     private HttpContext Http => accessor.HttpContext is { } http && SalesStrategyEndpoints.HasVerifiedTenant(http)
         ? http : throw new UnauthorizedAccessException();
@@ -45,7 +45,8 @@ internal sealed class SalesOperationsTools(IHttpContextAccessor accessor, SalesT
         AIFunctionFactory.Create(async (Guid[] workItemIds, Guid recipientId, CancellationToken ct) =>
             Capture(changes, await PrepareAssignmentAsync(workItemIds, recipientId, ct)), Assignment, AssignmentInfo),
         AIFunctionFactory.Create(async (string name, DailyTaskGoal[] goals, string[]? industries, CancellationToken ct) =>
-            Capture(changes, await PrepareDailyPlanAsync(name, goals, industries, ct)), DailyPlan, DailyPlanInfo)
+            Capture(changes, await PrepareDailyPlanAsync(name, goals, industries, ct)), DailyPlan, DailyPlanInfo),
+        .. AsRuleTools(changes)
     ];
 
     private static SalesPreparedChange Capture(List<SalesPreparedChange> changes, SalesPreparedChange draft)
@@ -108,7 +109,7 @@ internal sealed class SalesOperationsTools(IHttpContextAccessor accessor, SalesT
     public async Task<object> OptionsAsync(CancellationToken cancellationToken)
     {
         await teams.UsersAsync(User, cancellationToken);
-        return new { today = SalesTaskPlanningService.LocalDay(DateTimeOffset.UtcNow), taskTypes = TaskGoalProfileService.Types,
+        return new { today = SalesTaskPlanningService.LocalDay(DateTimeOffset.UtcNow), taskTypes = await profiles.RulesAsync(cancellationToken),
             industries = await profiles.IndustriesAsync(cancellationToken) };
     }
 
@@ -135,9 +136,12 @@ internal sealed class SalesOperationsTools(IHttpContextAccessor accessor, SalesT
         await teams.UsersAsync(User, cancellationToken);
         name = name?.Trim() ?? "";
         if (name.Length is < 1 or > 200) throw new McpException("Bitte einen Profilnamen mit 1 bis 200 Zeichen angeben.");
-        if (goals is null || goals.Length != TaskGoalProfileService.Types.Count || goals.Any(g => g is null || g.DailyTarget is < 0 or > 10000)
-            || !goals.Select(g => g.TaskType).ToHashSet().SetEquals(TaskGoalProfileService.Types.Select(t => t.Key)))
-            throw new McpException("Bitte für jeden festen Aufgabentyp genau eine Tagesmenge zwischen 0 und 10.000 Stück angeben.");
+        var options = await profiles.RulesAsync(cancellationToken);
+        if (goals is null || goals.Length > 500 || goals.Any(g => g is null || string.IsNullOrWhiteSpace(g.TaskType) || g.DailyTarget is < 0 or > 10000))
+            throw new McpException("Bitte Regeln mit Tagesmengen zwischen 0 und 10.000 Stück angeben.");
+        goals = TaskRuleGoals.Normalize(goals);
+        if (goals.Select(g => g.TaskType).Distinct().Count() != goals.Length || goals.Any(g => !options.Any(o => o.Key == g.TaskType)))
+            throw new McpException("Bitte nur vorhandene Regelcodes verwenden und jede Regel höchstens einmal angeben.");
         var normalized = TaskGoalProfileService.NormalizeIndustries(industries);
         if (normalized.Length != 0)
         {
@@ -147,8 +151,8 @@ internal sealed class SalesOperationsTools(IHttpContextAccessor accessor, SalesT
         }
         var today = SalesTaskPlanningService.LocalDay(DateTimeOffset.UtcNow);
         var plan = new SaveSalesTaskPlan(name, goals, normalized, null, today, today);
-        var details = TaskGoalProfileService.Types.Select(type =>
-            $"{type.Name}: {goals.Single(g => g.TaskType == type.Key).DailyTarget} pro Person").Prepend($"{name} · {today:dd.MM.yyyy} · gesamter Mandant")
+        var details = goals.Select(goal =>
+            $"{options.Single(o => o.Key == goal.TaskType).Name}: {goal.DailyTarget} pro Person").Prepend($"{name} · {today:dd.MM.yyyy} · gesamter Mandant")
             .Append(normalized.Length == 0 ? "Branchen: alle" : $"Branchen: {string.Join(", ", normalized)}").ToArray();
         return Prepare("Tagesprofil erstellen", details, new Change(CurrentTenant(), Subject(), null, null, plan));
     }
@@ -165,6 +169,7 @@ internal sealed class SalesOperationsTools(IHttpContextAccessor accessor, SalesT
         { throw new McpException("Der Vorschlag ist ungültig oder abgelaufen. Bitte erneut erstellen."); }
         if (change is null || change.Tenant != CurrentTenant() || change.Subject != Subject())
             throw new UnauthorizedAccessException();
+        if (change.Rule is { } rule) return await ApplyRuleAsync(rule, cancellationToken);
         if (change.Plan is { } plan)
         {
             var saved = await planning.SaveAsync(null, plan, User, cancellationToken);
@@ -176,8 +181,12 @@ internal sealed class SalesOperationsTools(IHttpContextAccessor accessor, SalesT
         return new { message = $"{count} Aufgaben wurden zugewiesen." };
     }
 
-    private SalesPreparedChange Prepare(string title, string[] details, Change change) =>
-        new(title, details, approvals.Protect(JsonSerializer.Serialize(change), TimeSpan.FromMinutes(10)));
+    private SalesPreparedChange Prepare(string title, string[] details, Change change)
+    {
+        var approval = approvals.Protect(JsonSerializer.Serialize(change), TimeSpan.FromMinutes(10));
+        if (approval.Length > 32000) throw new McpException("Der Vorschlag ist zu umfangreich. Bitte Beschreibung und Filterwerte kürzen.");
+        return new(title, details, approval);
+    }
 
     private static string? Search(string? search)
     {
@@ -190,7 +199,7 @@ internal sealed class SalesOperationsTools(IHttpContextAccessor accessor, SalesT
     private string Subject() => User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier)
         ?? throw new UnauthorizedAccessException();
 
-    private sealed record Change(Guid Tenant, string Subject, Guid? Recipient, SalesTaskMatch[]? Tasks, SaveSalesTaskPlan? Plan);
+    private sealed record Change(Guid Tenant, string Subject, Guid? Recipient, SalesTaskMatch[]? Tasks, SaveSalesTaskPlan? Plan, RuleChange? Rule = null);
 }
 
 internal sealed record SalesUserTaskResult(SalesTeamUser[] Users, SalesTaskMatch[] Tasks);

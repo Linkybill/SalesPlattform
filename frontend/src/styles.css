@@ -81,11 +81,19 @@ h2 { margin-bottom: 0; font-size: 22px; }
 .usage-call-empty { padding: 16px 17px; color: var(--ip-muted, #8fa9c5); font-size: 12px; }
 .usage-more-button { justify-self: start; margin: 10px 17px 14px; font-size: 12px; }
 .owner-mapping-card { margin-bottom: 22px; }
+.owner-overview { display: flex; flex-wrap: wrap; gap: 12px; margin: 20px 0; }
+.owner-overview a { flex: 1 1 180px; padding: 18px; border: 1px solid var(--ip-border, #466482); border-radius: 12px; color: var(--ip-text, #e8eef8); background: var(--ip-surface-raised, #1b2c42); text-decoration: none; }
+.owner-suggestion { padding: 18px 0; border-bottom: 1px solid var(--ip-border, #466482); }
+.owner-mapping-row .button-row { display: flex; flex-wrap: wrap; }
+.owner-mapping-row > .button-row { grid-column: 1 / -1; }
 .owner-mapping-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 22px 0 18px; }
 .owner-mapping-form label { display: grid; gap: 8px; color: var(--ip-text, #d9e8f8); font-size: 13px; font-weight: 700; }
 .owner-mapping-form input, .owner-mapping-form select { width: 100%; border: 1px solid var(--ip-border-strong, #466482); border-radius: 9px; padding: 12px 13px; color: var(--ip-text, #e8eef8); background: var(--ip-surface-raised, #1b2c42); font: inherit; font-size: 14px; }
 .owner-mapping-form input:focus, .owner-mapping-form select:focus { outline: 2px solid var(--ip-accent, #71d9ec); outline-offset: 1px; }
 .owner-mapping-list { display: grid; gap: 10px; margin-top: 18px; }
+.owner-mapping-picker { min-width: 0; border: 1px solid var(--ip-border, #466482); border-radius: 9px; padding: 1rem; }
+.owner-mapping-form .owner-mapping-picker label { display: flex; align-items: flex-start; gap: .6rem; margin: .7rem 0; overflow-wrap: anywhere; }
+.owner-mapping-form .owner-mapping-picker input { width: auto; flex: 0 0 auto; margin-top: .2rem; }
 .owner-mapping-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 15px; border: 1px solid var(--ip-border, #294766); border-radius: 10px; background: var(--ip-surface-inset, #0d2034); }
 .owner-mapping-row > div { display: grid; gap: 5px; min-width: 0; }
 .owner-mapping-row strong { overflow-wrap: anywhere; color: var(--ip-text, #e8eef8); font-size: 13px; }

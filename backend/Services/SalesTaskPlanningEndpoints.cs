@@ -19,6 +19,10 @@ public static class SalesTaskPlanningEndpoints
         });
         group.MapGet("/mine", async (ClaimsPrincipal user, SalesTaskPlanningService service, CancellationToken ct)
             => Results.Ok(await service.MineAsync(user, ct)));
+        group.MapGet("/ownership/issues", async (ClaimsPrincipal user, CustomerOwnershipService service, CancellationToken ct)
+            => Results.Ok(await service.IssuesAsync(user, ct)));
+        group.MapGet("/mine/overview", async (ClaimsPrincipal user, SalesTaskPlanningService service, CancellationToken ct)
+            => Results.Ok(await service.MineOverviewAsync(user, ct)));
         group.MapGet("/plans", async (ClaimsPrincipal user, SalesTaskPlanningService service, CancellationToken ct)
             => Results.Ok(await service.ListAsync(user, ct)));
         group.MapPost("/periods", async (SaveSalesTaskPlan request, ClaimsPrincipal user, SalesTaskPlanningService service, CancellationToken ct)

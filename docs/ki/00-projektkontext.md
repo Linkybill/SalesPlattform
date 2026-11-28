@@ -1,5 +1,293 @@
 # Projektkontext
 
+## Rollout abgeschlossen (28.11.2026)
+
+Der nachfolgend beschriebene Regel-/Mappingstand läuft als Sales-Generation 27;
+beide endgültigen Komponenten sind bereit, Migrationen angewendet und Jobs
+erfolgreich. Plattform separat auf Revision 130 aktualisiert. Lokale UI-Tests
+bestanden; automatisierter Live-Browserstart wurde von der Freigabeprüfung
+blockiert. Vollständige Belege und Abnahmegrenzen in
+`09-deployment-und-betriebsstand.md`, Abschnitt „Generation 27 live“.
+
+## Konsolidierter Regel- und Zuordnungsstand (28.11.2026)
+
+Implementiert und lokal geprüft: Regeln besitzen `displayName`, Beschreibung und
+Definition; Regelcode ist die Kategorie und stabiler Filter unter „Meine Aufgaben“
+mit Anzahl. Zusätzliche Kategorie-/Titelwahl entfällt. Bestandskunden und Rest /
+Akquise sind separate Bereiche. Bestandskunde = Kunde mit mindestens einem nicht
+gelöschten `won`-Deal, auch bei weiteren offenen Deals. Dieser Filter gilt außerhalb
+aller ODER-Gruppen. Bestand wird unabhängig von Profilen erzeugt und explizit dem
+über CRM-Kundenbesitzer eindeutig gemappten Plattformmitglied zugewiesen; Akquise
+benutzt wirksame persönliche Ziele bzw. vorrangige aktive Zeitraumziele.
+
+Aufgabenziel `customer`, `deal`, `lead`, `work-item` ist unabhängig von Filterquelle
+`target`, `customer`, `deal`, `lead`. Verknüpfung über CustomerId; Bedingungen auf
+dieselbe Quelle in einer UND-Gruppe müssen denselben Datensatz erfüllen. Vorschau,
+Ausführung und KI-Werkzeuge nutzen dieselbe validierte Definition, kein freies SQL.
+Alte gespeicherte Definitionen werden unter Tenant-Lock mit ihren bisherigen
+Filtern in das neue Format überführt; Aktivstatus und individuelle Änderungen
+bleiben erhalten. Historische Mengen für Bestandskunden werden nicht angewandt.
+
+CRM-Mapping: Plattform links, CRM rechts, darunter Paartabelle; Neu/Bearbeiten/
+Löschen sowie beide Listen ohne Zuordnung. Eindeutige verifizierte Zuordnung ist
+der Aufgabenempfänger, keine zusätzliche Rollenbestätigung. Mehrere CRM-Benutzer
+je Plattformbenutzer sind erlaubt; ein CRM-Benutzer nur einmal, auch bei Rennen.
+Alte Konflikte werden angezeigt und bis zur Bereinigung nicht verteilt. Fehlende
+Mitgliedschaft wird beim Bearbeiten/Speichern gegen die Plattform verifiziert.
+Zuweisungen werden bei Änderungen und spätestens stündlich nachgeführt; abgeschlossene
+Aufgaben bleiben historisch. Bei Wechsel der Kundenklasse werden offene explizite
+Regelaufgaben des alten Bereichs aufgelöst. Schutz „ein Ziel pro Tag“ bleibt erhalten.
+
+Prüfungen: 107 PostgreSQL-Regel-/Zuweisungsprüfungen plus 1.152 Vergleiche der alten
+Standardbedingungen, 47 Profilprüfungen, HTTP-/MCP-/SignalR-/KI-Integration und
+Browserabläufe für Regeln, Ziele/Meine Aufgaben und Benutzerzuordnung bestanden.
+Backend-/Frontendbuild erfolgreich; bekannte Bundlegrößenwarnung. Neue Migration
+`SeparateTaskRuleScopes` zusammen mit `TrackAssignmentRule` und
+`ReconcileCustomerOwnership` ausrollen. Veröffentlichung und Live-Nachweis folgen
+in einem eigenen Eintrag; ältere „offen“-Abschnitte unten sind Historie.
+
+
+## Vorrangige Regel: ein CRM-Benutzer, ein Plattformbenutzer (28.11.2026)
+
+Ein CRM-Benutzer darf pro Tenant nur einmal gemappt sein, unabhängig von seiner
+Rolle. Ein Plattformbenutzer darf weiterhin mehrere verschiedene CRM-Benutzer
+übernehmen. Diese Entscheidung ersetzt die zuvor erlaubte Zuordnung desselben
+CRM-Benutzers zu Verantwortlichem plus weiteren Vertretern.
+Save prüft unter dem tenantgebundenen Planungslock; konkurrierende Schreibaufrufe
+können keine zweite Zuordnung anlegen. Bearbeiten ersetzt das Paar vollständig,
+ohne eine weitere Vertretung zu behalten. Mehrfachauswahl scheitert als Ganzes
+bei einem belegten CRM-Benutzer. Bereits belegte CRM-Benutzer sind in der Auswahl
+gesperrt und zeigen den zugeordneten Plattformbenutzer; Vorschläge schließen sie aus.
+Alte Mehrfachzuordnungen werden als Konflikt markiert, nicht automatisch gelöscht.
+Sie lösen keine automatische Aufgaben-Zuweisung aus und gewähren keinen gemappten
+Arbeitslistenzugriff. Ein E-Mail-Fallback darf explizite Zuordnungen nicht umgehen.
+
+## Aktuelle Zuordnungsübersicht: drei Bereiche (28.11.2026, lokal)
+
+Ersetzt den bisherigen Formularaufbau: links Plattformbenutzer ohne Mapping,
+rechts aktive CRM-Benutzer ohne Mapping, direkt darunter bestehende Paare als
+kompakte Tabelle mit Plattformbenutzer, CRM-Benutzer, Rolle, Bearbeiten/Löschen.
+„Neue Zuordnung“ und „Zuordnen“ öffnen einen Dialog mit Plattformauswahl links
+und CRM-Auswahl rechts (mehrere CRM-Benutzer bei Neuanlage möglich). Vorschläge
+werden passend zum ausgewählten Plattformbenutzer direkt rechts angezeigt.
+Bearbeiten erlaubt den Wechsel beider Benutzer sowie der Rolle; ein Paar wird
+in einem Settings-Schreibvorgang ersetzt. Ungültige Änderungen erhalten das
+Original. Die beiden Listen ohne Zuordnung aktualisieren sich nach jeder Änderung.
+Desktop-Übersicht, mobile Ansicht und Abläufe im Browser geprüft; Backend-/
+Frontendbuild und PostgreSQL-Integration bestanden. Noch nicht ausgerollt.
+
+## Verständliche Zuordnungsaktionen (28.11.2026, lokal)
+
+Gespeicherte Zuordnungen zeigen Plattformbenutzer, CRM-Benutzer, Rollenwirkung
+und tatsächlichen Aufgabenempfänger. „Als verantwortlich bestätigen“ entfällt:
+„Aufgaben diesem Benutzer zuweisen“ ändert die Verantwortung, „Nur als Vertretung
+einsetzen“ wechselt zur Mitansicht. Bestehende Vertretungen benötigen keine
+zusätzliche Bestätigung. „Weitere CRM-Benutzer zuordnen“ öffnet die Auswahl für
+den Benutzer dieser Zeile; im Dropdown kann auch ein anderer gewählt werden.
+Ältere Zuordnungen ohne Mitgliedschaft lassen sich separat mit derselben Rolle
+neu speichern, ohne daraus ungewollt einen Verantwortlichen zu machen.
+
+## Benutzerzuordnung als eigene Arbeitsseite (28.11.2026, lokal)
+
+Hauptnavigation neben Teams: „CRM-Benutzerzuordnung“, Route `/owner-mappings`.
+Vorschläge mit Treffergrund, direkte Zuordnung als Verantwortlicher/Vertretung,
+Suche, Statusfilter und Übersichtszähler. Der ergänzende Zuordnungsbereich lädt
+aktive Plattformbenutzer als echte Namens-/E-Mail-Auswahl; CRM-Benutzer werden
+per Mehrfachauswahl verbunden. Keine E-Mail-/ID-Eingabe erforderlich.
+Der generische Manifest-Listeneditor `crm.ownerMappings` wurde entfernt; die
+bestehenden Daten bleiben im lokalen tenantgebundenen Settings-Store erhalten.
+Neue Benutzerliste `/api/owner-mappings/users` verlangt Tenant-Adminrechte.
+Backend-/Frontendbuild und Browserablauf bestanden. Noch nicht ausgerollt;
+beim Rollout auch das App-Manifest neu registrieren.
+
+## Bestandskunden-Zuweisungen nachführen (28.11.2026, lokal)
+
+Gespeicherte offene Aufgaben mit Kundenbezug und mindestens einem gewonnenen
+Deal (`won`, nicht gelöscht) folgen dem CRM-Kundenbesitzer. Die bestätigte
+primäre CRM-Benutzerzuordnung liefert die gespeicherte Plattform-Mitgliedschaft.
+Vertretungen sehen dieselbe Aufgabe mit Kennzeichnung; fehlende/mehrdeutige
+Zuordnungen bleiben ohne Empfänger unter „Zuständigkeit klären“ auf der
+CRM-Benutzerzuordnungsseite. Alt-Mappings müssen dort bestätigt werden.
+
+Der Job `customer-task-ownership` verarbeitet dauerhafte Änderungsaufträge
+minütlich und prüft auch ohne Ereignis spätestens stündlich. Neue Aufgaben werden
+bereits im Verteilungslauf korrigiert. Erledigte Aufgaben bleiben unverändert,
+Änderungen werden als Vorgangsereignis protokolliert. Keine Übernahme beliebiger
+Altvorgänge ohne gespeicherte Zuweisung. Die eigenständige, hart nach Kundentyp
+getrennte Regelgenerierung ist weiterhin offen; dieser Stand implementiert den
+Zuständigkeitsabgleich. Migration und Backend-/Frontend-Rollout erforderlich.
+
+## Mehrfachzuordnung für Vertretungen (28.11.2026, lokal)
+
+Ein Plattformbenutzer kann mehrere CRM-Benutzer übernehmen. Speichern ergänzt
+einzelne Paare und ist je Paar idempotent; Checkboxen erlauben eine gemeinsame
+Auswahl. Entfernen betrifft nur das ausgewählte Paar. Der bisherige Löschaufruf
+ohne Besitzer-ID wird bei mehreren Zuordnungen abgewiesen. Bestehendes Mapping-JSON
+bleibt lesbar; die neue Zuständigkeitsfunktion benötigt die oben beschriebene Migration. Vorschläge schließen nur vorhandene
+Paare aus, nicht den bereits anderweitig zugeordneten Plattformbenutzer.
+
+Arbeitsliste und Vorgangsaktionen verwenden sämtliche aktiven, nicht gelöschten
+CRM-Besitzer aus den expliziten Zuordnungen. Ohne explizite Zuordnung wird nur ein
+eindeutiger aktiver E-Mail-Treffer verwendet. Kein automatischer CRM-Besitzerwechsel,
+kein Vertretungszeitraum. Der oben beschriebene Abgleich führt gespeicherte
+Bestandskunden-Zuweisungen nach. Vertretungen werden manuell ergänzt/entfernt.
+
+## CRM-Benutzerzuordnung mit Vorschlägen (28.11.2026, lokal)
+
+Die vorhandene Zuordnungsseite ist jetzt als Admin-Menüpunkt und Route
+`/owner-mappings` eingebunden. `/api/owner-mappings/suggestions` vergleicht
+aktive CRM-Besitzer mit aktiven Sales-Mitgliedern desselben Mandanten.
+Vollständige Vor-/Nachnamen werden mit dem CRM-DisplayName abgeglichen
+(Reihenfolge, Großschreibung, Akzente normalisiert); exakte E-Mail ist ein
+weiteres Kriterium. Keine Teilnamen- oder unscharfen automatischen Zuordnungen.
+Mehrere Kandidaten und ein Plattformbenutzer bei mehreren CRM-Besitzern werden
+als mehrdeutig markiert. Bestehende Zuordnungen werden nicht erneut vorgeschlagen.
+Auswählen befüllt nur das Formular; erst „Zuordnung speichern“ schreibt über
+den bestehenden Mappingweg. Membership-ID und primäre Verantwortung werden
+beim Speichern geprüft und hinterlegt. Noch kein Rollout.
+
+## Datenquelle auch bei bestehenden Regeln editierbar (28.11.2026, lokal)
+
+Die Sperre zwischen work-item und lead/deal wurde in Editor, Speicherung und
+KI-Entwurfsvorschau aufgehoben. Ein Wechsel setzt im Editor Filter/Vorschau zurück;
+Speichern deaktiviert die Regel und verlangt erneute Prüfung/Aktivierung.
+Bereits zugewiesene Aufgaben behalten ihre Herkunft. Alte unzugewiesene eigene
+Erzeugungsvorgänge werden bei Umstellung auf work-item nicht weiter verteilt
+und im Bereinigungslauf geschlossen. Regelcode und Profilreferenzen bleiben stabil.
+Browser-/PostgreSQL-Prüfungen bestanden; noch kein Rollout.
+
+## Regel-Editor als Modal (28.11.2026, lokal)
+
+„Regel anlegen“ und „Bearbeiten“ öffnen jetzt einen nativen modalen Dialog
+statt des Inline-Editors unter der Liste. Fokus im Namen, eigener Scrollbereich,
+Status/Fehler im Dialog, Schließen per Schaltfläche oder Escape; während laufender
+Aktionen gesperrt. Browser prüft Modalstatus, Fokus/Rückkehr und mobile Größe.
+Frontendbuild und Editorablauf bestanden. Noch nicht ausgerollt.
+
+## Aufgabenregeln: sichtbare Anlegen-/Bearbeiten-Aktionen (28.11.2026, lokal)
+
+Globale nowrap-Tabellenstile haben lange Regelbeschreibungen und dadurch den
+gesamten Grid-Inhalt verbreitert. Regelseite begrenzt jetzt die Spaltenbreite
+und bricht Texte um; mobil werden Tabellenzeilen gestapelt. „Öffnen“ wurde in
+„Bearbeiten“ umbenannt. Browserprüfung mit langer Beschreibung bei 1440/390 px
+und Frontendbuild bestanden. Noch kein Frontend-Rollout.
+
+## Vertriebsassistent mit gemeinsamem Fachmodell (28.11.2026, lokal)
+
+`SalesChatDomain` erklärt CRM-Kunde/Lead/Deal, Arbeitsvorgang, Quelle/Kategorie,
+Regel, Profilkopie, persönliche Ziele, Zeitraumvorrang, Teams und Einzelzuweisung.
+Dasselbe Fachmodell wird dem Chat und allen vier MCP-Prompts mitgegeben.
+Der Katalog beschreibt Quellen, Kontaktbezug und nicht unterstützte Funktionen.
+Keine direkte Kundenquelle, keine Wiedererzeugung erledigter Regel/Ziel-Paare,
+keine versteckte Teamplanung. Der Agent soll diese Grenzen offen benennen.
+
+Ausgabetokenlimit auf 4096 angehoben: strukturierte Regelaufrufe benötigen mehr
+Platz als die bisherigen 300/600 Tokens. Sichtbare Antworten sollen knapp bleiben.
+Bekannte Regelvalidierungsfehler kommen als sichere, konkrete Werkzeugantwort
+zum Modell zurück, statt nur einen generischen Fehler zu liefern. Nicht bekannte
+Infrastrukturfehler werden dadurch nicht offengelegt. Neue Regeln benötigen
+keine ruleId. Fehlerkorrektur erzeugt weiterhin nur Bestätigungsvorschläge.
+
+## KI-Regelanlage: Empfängerplanung getrennt (28.11.2026, lokal)
+
+Zusätzlich unterscheiden die tatsächlichen KI-Werkzeugschemas source und category
+über Feldbeschreibungen. Der Assistent soll Fachsprache selbst in Bedingungen
+übersetzen, keine technischen Pflichtfelder abfragen und keine contact-Quelle
+erfinden. Direkte Kunden-/Kontaktregeln sind derzeit nicht unterstützt; diese
+Grenze muss bei Kunden ohne Dealbezug offen benannt werden. Integration prüft
+die übergebenen Schema-Beschreibungen und die entsprechende Modellanleitung.
+
+Die gemeinsame Chat-/MCP-Anleitung verbietet jetzt ausdrücklich, bei einer
+Regelanlage Team/Person, Verteilungsmodus, Aufgabenmenge oder Zeitplan abzufragen.
+Ein Regelauftrag autorisiert keine Zuweisungs-/Planungswerkzeuge. Der Katalog
+weist Empfänger-, Mengen- und Zeitplanung als getrennt aus und liefert den
+Prioritätsbereich 0–100 strukturiert. Die frühere pauschale Aussage „Regeln
+gelten mandantenweit“ wurde durch die Unterscheidung Katalog/Anwendung ersetzt.
+Werkzeugdaten sollen für den Auftrag verwendet werden, ohne ungefragte englische
+JSON-Erklärungen. Integration prüft, dass die korrigierten Anweisungen am Modell
+ankommen. Keine Aussage über zuverlässige Befolgung durch das reale Modell;
+kein Deployment in dieser Korrektur.
+
+## Aufgabenregeln aus wirksamen Zuweisungen (28.11.2026, lokal)
+
+Regeln enthalten Auswahlbedingungen, keinen Zeitplan. Profile, persönliche Ziele
+und Zeitraumziele verwenden jetzt Tagesmengen je Regel. Aktivierung allein löst
+keine Erzeugung aus. Der Job berücksichtigt nur Regeln mit offener Tagesmenge
+aus persönlichen Mitarbeiterzielen oder einem aktuell gültigen Zeitraumziel.
+Ein Zeitraum ersetzt persönliche Ziele ausschließlich für seine gespeicherte
+Zielgruppe; danach greifen die persönlichen Ziele wieder. Bereits heute
+zugewiesene Aufgaben zählen je Regel weiter. Bestehende Profile funktionieren
+über eine Zuordnung ihrer bisherigen Kategorien zu den vier Standardregelcodes.
+Meine Aufgaben zeigt wirksame Regeln und Regeln mit eigenem Aufgabenbestand.
+Profil-/Zeitraumeditor und KI-Tagesprofilwerkzeuge verwenden denselben Regelkatalog.
+Noch nicht ausgerollt; diese Entscheidung ersetzt die frühere globale Anwendung
+aller aktivierten Regeln und die Mengensteuerung nur nach vier Kategorien.
+
+## Meine Aufgaben nach Regeltitel (28.11.2026, lokal)
+
+Die linke Navigation der Startseite zeigt jetzt gespeicherte Regeltitel mit
+persönlicher Aufgabenanzahl. Der Filter verwendet stabile Regelcodes, nicht
+die Kategorie. So bleiben mehrere Regeln derselben Kategorie getrennt.
+Die ausgewählte Regel zeigt ihre gespeicherte Beschreibung. Aktive Regeln
+ohne Aufgaben bleiben mit null sichtbar; deaktivierte Regeln bleiben sichtbar,
+solange eigene Aufgaben dazugehören. „Alle Aufgaben“ setzt die Auswahl zurück.
+Zuweisungen speichern die angewendete Regel mit der neuen additiven Migration
+`20261128115356_TrackAssignmentRule`. Noch nicht ausgerollt.
+
+## Aufgabenregeln im Vertriebschat und MCP (28.11.2026, lokal)
+
+Der vorhandene Agent kann jetzt Regeln suchen, Definitionen laden, erlaubte
+Felder und echte Pipelines/Stufen nachschlagen und ungespeicherte Entwürfe
+prüfen. Neue/überarbeitete Regeln werden als konkrete Bestätigungskarte
+vorbereitet. Speichern legt einen inaktiven Entwurf an; Aktivieren und
+Deaktivieren sind separate bestätigte Aktionen. Dieselben Werkzeuge sind
+per MCP verfügbar, mit Prompt `sales_task_rules`. Keine neue KI-Anbindung
+oder zusätzliche Credentials: vorhandenes Modell und Aktivierung pro Mandant.
+Nur Mandantenadministratoren. Integration mit synthetischem Modell, echtem
+MCP-/SignalR-Transport und isoliertem PostgreSQL geprüft; noch kein Rollout.
+
+## Vier Standard-Zuordnungen aus der Datenbank (28.11.2026, lokal)
+
+Kaltakquise, Lead-Reaktivierung, Verlängerung und Wiedervorlage sind jetzt
+aktive Defaults in `SalesRuleDefinitions` mit Titel, Beschreibung und
+ausführbarer UND/ODER-Definition. Quelle `work-item` ordnet vorhandene Vorgänge
+zu; deren Identität bleibt erhalten. Die feste Kategorie-Switchlogik wurde
+ersetzt. Die ursprünglichen Workflow-Regeln R-01–R-18 bleiben zuständig für
+Erzeugung, Kalender, Eskalation und Freigaben und sind nicht als einfache
+CRM-Filter dupliziert. Fehlende Defaults werden beim Öffnen des Regelkatalogs
+oder beim Verteilungslauf ergänzt. Vorhandene Betreiberänderungen und
+Deaktivierungen bleiben erhalten. Noch kein Rollout oder Live-DB-Eingriff.
+
+## Eigene Aufgabenregeln (28.11.2026, lokal)
+
+„Aufgabenregeln“ bietet Mandantenadministratoren einen Editor für Deals und
+Leads: UND-Bedingungen in ODER-Gruppen, Pipeline-/Stufenauswahl aus importierten
+Daten, Branche, Status, letzter Kontakt sowie Telefonnummer bei Leads.
+Jede Regel definiert Aufgabentitel, Kategorie und Priorität. Erst Entwurf
+speichern, dann Vorschau mit Anzahl, Beispielen und passenden Gruppen prüfen,
+anschließend ausdrücklich aktivieren. Bearbeiten deaktiviert die Regel.
+
+Der Verteilungsjob erzeugt alle 15 Minuten passende Vorgänge, bevor die
+bestehenden Tagesziele angewendet werden. Pipeline-Regeln betreffen Deals;
+Branche und letzter Kontakt stammen dabei vom Kunden. Keine automatische
+Auswahl eines Ansprechpartners. Technische Grenzen und Prüfungen siehe
+`06-integrationsarchitektur.md` und `09-deployment-und-betriebsstand.md`.
+Keine Änderung an Shared-Paketen oder Datenbankschema. Noch nicht ausgerollt.
+
+## Fachliche und technische Kategoriehilfe (28.11.2026, lokal)
+
+Zielprofile erklären jetzt die vier Aufgabenkategorien, deren Auswahlbedingungen
+und die Zusammensetzung der Tageszuweisungen. Technische Details sind aufklappbar.
+Die ausgewählte Kategorie in „Meine Aufgaben“ zeigt dieselbe Beschreibung.
+Regelbasis ist der bestehende Backendcode; noch kein Rollout.
+
+## Meine Aufgaben: Kategoriennavigation (28.11.2026, lokal)
+
+Die Aufgabenansicht hat links Filter für die vier Typen aus dem Zielprofilkatalog
+mit der jeweiligen Aufgabenanzahl in Klammern. „Alle Aufgaben“ zeigt die gesamte
+persönliche Liste. Zähler und Liste verwenden dieselben geladenen Aufgaben;
+leere Kategorien bleiben sichtbar. Noch nicht ausgerollt.
+
 ## Übergabe und Deploymentbedarf (28.11.2026)
 
 Die Plattform-Runtime-Übersicht zeigt Sales und Board Automation wegen einer

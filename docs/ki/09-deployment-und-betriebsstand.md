@@ -1,5 +1,296 @@
 # Sales: Deployment- und Betriebsstand
 
+## Abschluss: Generation 27 live (28.11.2026)
+
+Veröffentlichung `ac8c895d-dce9-4028-b792-d553adbe0d50`, Arbeitsstand
+`a94b237e59a9981d8a9958dcfba5dd0e058e05df`, Generation **27 / Current**.
+Kubernetes bestätigt beide endgültigen Pods als bereit:
+
+- Backend: `sha256:1c0ca69204125f75fee893e4ca27b75da72a87b6263147f3721b75cf6c77a92f`
+- Frontend: `sha256:21bc023a76ccb3ef354b0848723ad6e089aba3e0193a26559612cc109bec983f`
+
+Die drei neuen Migrationen sind in `sales_plattform_shared` angewendet.
+`customer-task-ownership` ist mit Minuten-Cron aktiviert; erfolgreiche Läufe
+und auch ein erfolgreicher Verteilungslauf sind live in den Jobdaten nachgewiesen.
+Die öffentliche Seite antwortet HTTP 200. Das ausgelieferte Bundle enthält
+Regelbereich, kombinierte Filterquellen und Mappingübersicht; `rule-category`
+ist nicht mehr enthalten. Vorübergehendes HTTP 503 während des Rollouts ist beendet.
+
+Lokal bestanden: Backend-/Frontendbuild, Lint, 107 PostgreSQL-Prüfungen plus
+1.152 Standardfiltervergleiche, 47 Profilprüfungen, HTTP/MCP/SignalR/KI-Integration
+sowie Browsertests für Regeln, Mapping und Ziele/Meine Aufgaben. Nach der letzten
+Ergänzung (Regelbereich auch bei manueller Erstzuweisung speichern) wurde die
+Service-/HTTP-/KI-Integration erneut erfolgreich ausgeführt.
+
+Grenze der Live-Abnahme: Ein automatisierter Live-Browserstart wurde von der
+Freigabeprüfung mit „blocked by policy“ abgelehnt. Die angemeldeten Live-UI-Flows
+wurden deshalb nicht visuell abgenommen. Das externe Entra-Login wurde nicht
+durch lokale Keycloak-Passwortauthentifizierung ersetzt. Webseitenzugang liegt
+auf ausdrücklichen Benutzerauftrag nur lokal per Windows-DPAPI verschlüsselt;
+keine Credentials oder Tokens im Repository. Der technische Rollout und die
+lokalen Browserprüfungen sind davon unabhängig bestätigt.
+
+IdentityPlattform wurde separat auf Helm-Revision **130 / deployed** ausgerollt,
+einschließlich Runtime-Inventurkorrektur und Namenssuche. Kein Shared-Paket geändert.
+Publikationsbeleg im Plattformrepo unter
+`artifacts/app-publications/sales-plattform/ac8c895d-dce9-4028-b792-d553adbe0d50/`.
+
+## Konsolidierter Regel- und Zuordnungsstand (28.11.2026)
+
+Implementiert und lokal geprüft: Regeln besitzen `displayName`, Beschreibung und
+Definition; Regelcode ist die Kategorie und stabiler Filter unter „Meine Aufgaben“
+mit Anzahl. Zusätzliche Kategorie-/Titelwahl entfällt. Bestandskunden und Rest /
+Akquise sind separate Bereiche. Bestandskunde = Kunde mit mindestens einem nicht
+gelöschten `won`-Deal, auch bei weiteren offenen Deals. Dieser Filter gilt außerhalb
+aller ODER-Gruppen. Bestand wird unabhängig von Profilen erzeugt und explizit dem
+über CRM-Kundenbesitzer eindeutig gemappten Plattformmitglied zugewiesen; Akquise
+benutzt wirksame persönliche Ziele bzw. vorrangige aktive Zeitraumziele.
+
+Aufgabenziel `customer`, `deal`, `lead`, `work-item` ist unabhängig von Filterquelle
+`target`, `customer`, `deal`, `lead`. Verknüpfung über CustomerId; Bedingungen auf
+dieselbe Quelle in einer UND-Gruppe müssen denselben Datensatz erfüllen. Vorschau,
+Ausführung und KI-Werkzeuge nutzen dieselbe validierte Definition, kein freies SQL.
+Alte gespeicherte Definitionen werden unter Tenant-Lock mit ihren bisherigen
+Filtern in das neue Format überführt; Aktivstatus und individuelle Änderungen
+bleiben erhalten. Historische Mengen für Bestandskunden werden nicht angewandt.
+
+CRM-Mapping: Plattform links, CRM rechts, darunter Paartabelle; Neu/Bearbeiten/
+Löschen sowie beide Listen ohne Zuordnung. Eindeutige verifizierte Zuordnung ist
+der Aufgabenempfänger, keine zusätzliche Rollenbestätigung. Mehrere CRM-Benutzer
+je Plattformbenutzer sind erlaubt; ein CRM-Benutzer nur einmal, auch bei Rennen.
+Alte Konflikte werden angezeigt und bis zur Bereinigung nicht verteilt. Fehlende
+Mitgliedschaft wird beim Bearbeiten/Speichern gegen die Plattform verifiziert.
+Zuweisungen werden bei Änderungen und spätestens stündlich nachgeführt; abgeschlossene
+Aufgaben bleiben historisch. Bei Wechsel der Kundenklasse werden offene explizite
+Regelaufgaben des alten Bereichs aufgelöst. Schutz „ein Ziel pro Tag“ bleibt erhalten.
+
+Prüfungen: 107 PostgreSQL-Regel-/Zuweisungsprüfungen plus 1.152 Vergleiche der alten
+Standardbedingungen, 47 Profilprüfungen, HTTP-/MCP-/SignalR-/KI-Integration und
+Browserabläufe für Regeln, Ziele/Meine Aufgaben und Benutzerzuordnung bestanden.
+Backend-/Frontendbuild erfolgreich; bekannte Bundlegrößenwarnung. Neue Migration
+`SeparateTaskRuleScopes` zusammen mit `TrackAssignmentRule` und
+`ReconcileCustomerOwnership` ausrollen. Veröffentlichung und Live-Nachweis folgen
+in einem eigenen Eintrag; ältere „offen“-Abschnitte unten sind Historie.
+
+
+## Eindeutige CRM-Benutzerzuordnungen (28.11.2026, lokal)
+
+Backend verhindert zweite Plattformzuordnung desselben CRM-Benutzers unabhängig
+von der Rolle, auch bei konkurrierenden Aufrufen. Editor sperrt belegte CRM-Benutzer;
+alte Konflikte sind sichtbar, bleiben für bewusste Bereinigung erhalten und
+werden vom Aufgabenabgleich nicht verteilt. Wechsel ersetzt die bisherige
+Zuordnung ohne Vertretungskopie. Backend-/Frontendbuild und PostgreSQL-/Browser-
+Prüfungen bestanden. Keine neue Migration; Backend und Frontend ausrollen.
+Noch kein Deployment in diesem Arbeitsschritt durchgeführt.
+
+## Zuordnungen auf einen Blick (28.11.2026, lokal)
+
+Neue kompakte Übersicht mit zwei Listen ohne Zuordnung und bestehender
+Zuständigkeitstabelle. Editor im Dialog: Plattform links, CRM rechts; Neuanlage,
+Vorschläge, Bearbeiten und Löschen. Backend unterstützt atomaren Paaraustausch
+beim Bearbeiten, bestehende Daten bleiben bei Validierungsfehlern erhalten.
+Backend-/Frontendbuild, Browserabläufe auf Desktop/Mobil und PostgreSQL-
+Integration einschließlich Bearbeitung/Fehlererhalt bestanden. Für diesen Stand
+Backend und Frontend neu ausrollen; noch kein Deployment durchgeführt.
+
+## Eigenständige Zuordnungsseite mit Benutzerauswahl (28.11.2026, lokal)
+
+Echte Plattformbenutzerauswahl, direkte Vorschlagsaktionen, Suche, Statusfilter
+und Übersichtszähler implementiert. Hauptnavigation neben Teams. Generischen
+Mapping-Editor aus dem Manifest entfernt, vorhandene Store-Werte bleiben bestehen.
+Backend-/Frontendbuild und Browserprüfung inklusive Auswahl ohne E-Mail-Eingabe,
+direkter Zuordnung, Suche, Mehrfachzuordnung, Rollenwechsel und Mobilansicht bestanden.
+Backend/Frontend ausrollen und Manifest neu registrieren; kein Deployment in
+diesem Arbeitsschritt durchgeführt.
+
+## Bestandskunden-Zuweisungsabgleich (28.11.2026, lokal)
+
+Implementiert: verifizierte Membership-ID und Rolle im Owner-Mapping,
+persistierte Empfängerwechsel/ungeklärte Zuständigkeit, Vertreteranzeige,
+atomare CRM-Änderungssignale und minütlicher Shared-Job mit stündlichem
+Sicherheitsabgleich. Backend, Frontend und Migration
+`20261128180459_ReconcileCustomerOwnership` gemeinsam ausrollen. Bisherige
+Mappings bleiben lesbar, benötigen aber einmalige Rollen-/Mitgliedschaftsbestätigung
+in „CRM-Benutzerzuordnung“. Fehlende Bestätigung hält Aufgaben zur Klärung zurück.
+Noch kein Deployment durchgeführt. Die harte Trennung der Regelgenerierung
+Bestandskunden/Akquise ist von diesem Zuweisungsabgleich nicht umgesetzt.
+
+Geprüft: Backendbuild, Frontend-Typprüfung/Build; PostgreSQL-Regel-/Zuweisungstests
+(92 Prüfungen plus 1.152 Kategorievergleichsfälle); echte Service-/HTTP-/MCP-Tests
+für bestätigte primäre Zuordnung, Vertretersicht, fehlende Zuständigkeit,
+unveränderte erledigte Aufgaben, Ereignissignal, stündlichen Wiederanlauf,
+Idempotenz, Transaktionsrollback und Tenant-Isolation. Browserprüfung für
+Mappingrollen, Mehrfachzuordnung, Entfernen, Mobilansicht und Adminschutz bestanden.
+Frontend meldet weiterhin die bekannte Bundlegrößen-Warnung.
+
+## Mehrfachzuordnungen für CRM-Vertretungen (28.11.2026, lokal)
+
+Mehrfachauswahl, ergänzendes Speichern und paarweises Entfernen implementiert.
+Arbeitsliste und einzelne Vorgangsaktionen berücksichtigen die gesamte gültige
+CRM-Besitzermenge. PostgreSQL-Integration prüft Mehrfachspeicherung, Wiederholung,
+Ergänzung, ungültige Auswahl, Löschung eines Paars, Verbot mehrdeutiger Alt-Löschung,
+Adminrechte und Arbeitslistensicht einschließlich inaktiver/entfernter Besitzer.
+Browserprüfung für Auswahl zweier Besitzer und Erhalt des zweiten beim Entfernen
+des ersten bestanden. Backend-/Frontendbuild bestanden (bekannte Bundlewarnung).
+Bestehendes Mappingformat bleibt gültig. Kein Deployment und keine produktiven
+Zuordnungen geändert; Backend und Frontend gemeinsam aktualisieren.
+
+## Namensvorschläge für CRM-Benutzerzuordnung (28.11.2026, lokal)
+
+Adminroute/-menü, lesender Vorschlagsendpoint und Auswahl-/Speicheroberfläche
+ergänzt. Backendbuild ohne Warnungen/Fehler und Frontendbuild (Bundlewarnung)
+bestanden. SalesStrategy-Prüfungen enthalten vollständige Namen, Reihenfolge,
+Akzente, E-Mail, doppelte Namen, konkurrierende CRM-Treffer, bereits zugeordnete
+Benutzer und fehlende Nachnamen. OwnerMappingsBrowser prüft Mehrdeutigkeit,
+Auswahl ohne Schreiben, explizites Speichern, Aktualisieren, Entfernen, mobile
+Ansicht, Verzeichnisfehler und Adminanzeige. Bestanden mit synthetischen Daten;
+keine Prüfung oder Änderung produktiver Benutzerzuordnungen. Backend und Frontend
+müssen aktualisiert werden; kein Deployment in dieser Änderung.
+
+## Quellenwechsel bestehender Regeln (28.11.2026, lokal)
+
+Frontend- und Backendsperre zwischen Zuordnung und Erzeugung entfernt. Backend
+erhält Zuweisungen und bereinigt alte unverteilte Erzeugungsvorgänge; Regelcode
+bleibt erhalten. 76 PostgreSQL-Prüfungen plus 1.152 Kategorievergleiche bestanden,
+einschließlich Wechsel in beide Richtungen und Bestandsschutz. Browserprüfung
+für Quellenwechsel, Filter-/Vorschaureset und inaktives Speichern bestanden.
+Frontendbuild bestanden mit bekannter Bundlewarnung. Backend und Frontend müssen
+gemeinsam aktualisiert werden; kein Deployment in dieser Änderung.
+
+## Modaler Regel-Editor (28.11.2026, lokal)
+
+Inline-Editor durch nativen Dialog für Anlegen/Bearbeiten ersetzt. Browserprüfung
+für showModal, Anfangsfokus, Escape, Fokusrückgabe, mobile Grenzen und bestehenden
+Speicher-/Vorschau-/Aktivierungsablauf bestanden. Frontendbuild bestanden mit
+bekannter Bundlewarnung. Frontend-Deployment erforderlich; nicht ausgeführt.
+
+## Regelaktionen außerhalb des Bildschirms korrigiert (28.11.2026, lokal)
+
+Regelseite: Grid-Mindestbreite und Tabellen-nowrap korrigiert, mobile Zeilen
+gestapelt, Aktion „Bearbeiten“ statt „Öffnen“. Browser prüft lange Beschreibungen
+und erreichbare Anlegen-/Bearbeiten-Schaltflächen bei 1440 und 390 px, einschließlich
+Editor/Vorschau/Aktivierung. Bestanden; Frontendbuild mit bekannter Bundlewarnung.
+Frontend-Deployment erforderlich, in dieser Änderung nicht ausgeführt.
+
+## Fachmodell und technische Selbstkorrektur des Assistenten (28.11.2026, lokal)
+
+Gemeinsames Fachmodell für Chat/MCP, Quellsemantik und Grenzen im Werkzeugkatalog,
+4096 Ausgabetokens auch für strukturierte Aufrufe, präzise Regelvalidierung mit
+begrenzter Fehlerrückgabe ans Modell. Optionale ruleId bei Neuanlage korrigiert.
+PostgreSQL-/MCP-/SignalR-Integration mit synthetischem Modell prüft die Kette
+Katalog lesen → fehlerhafte Definition → konkrete Validierungsantwort →
+korrigierter Bestätigungsvorschlag für source/category/Filterfeld. Kein implizites
+Speichern/Aktivieren. Alle vier MCP-Prompts liefern das gemeinsame Fachmodell.
+72 Regelprüfungen plus 1.152 Kategorievergleiche bestanden. Kein Deployment und
+keine Live-Abnahme des konfigurierten Modells; die Tests belegen den technischen
+Vertrag, nicht die zuverlässige Befolgung der Anleitung durch das reale Modell.
+
+## KI-Regelauftrag ohne Empfängerabfrage (28.11.2026, lokal)
+
+Folgekorrektur: Quellen/Kategorien direkt im KI-Werkzeugschema beschrieben;
+keine Rückdelegation von source/category/groups an den Benutzer. SalesStrategy-
+Integration prüft die tatsächlich gebundenen Schema-Beschreibungen und die
+Anleitung; bestanden. Weiterhin lokal, ohne Prüfung am produktiven Modell.
+
+Chat-/MCP-Anweisungen und Regelwerkzeuge trennen die Regelanlage explizit von
+Empfängerplanung; Priorität 0–100 statt erfundener Skala 1–5. Regeldatenmodell
+hat weiterhin keine Team-/Personenzuweisung. SalesStrategy-Integration mit
+synthetischem Modell bestanden, einschließlich Prüfung der tatsächlich an das
+Modell übergebenen Anweisungen. Keine Live-Modellprüfung und kein Deployment.
+
+## Regelanwendung über Mitarbeiter- und Zeitraumziele (28.11.2026, lokal)
+
+Die automatische Anwendung ist auf aktive Regeln aus wirksamen Zuweisungen
+begrenzt. Mengen werden je Regel gezählt; Profile und KI-Tagespläne können
+beliebige vorhandene Regeln verwenden. Alte Kategorieziele bleiben kompatibel.
+Backend und Frontend gemeinsam ausrollen; kein Deployment in dieser Änderung.
+Die bereits vorgesehene Migration TrackAssignmentRule bleibt erforderlich;
+die Zielumstellung benötigt keine weitere Migration.
+
+Geprüft: Backendbuild ohne Warnungen/Fehler, Frontendbuild (bekannte Bundlewarnung),
+47 Profilprüfungen, 72 PostgreSQL-Regelprüfungen plus 1.152 Kategorievergleiche.
+Enthalten sind fehlende Zuweisungen, zukünftige/abgelaufene/deaktivierte Zeiträume,
+Zielgruppenübersteuerung, Rückkehr zum persönlichen Profil, getrennte Mengen
+für Regeln derselben Kategorie und wiederholte Läufe. Browserprüfung mit fünf
+Regeln inklusive eigener Regel, Profilkopie und Regelfiltern bestanden.
+KI-/MCP-Integration mit synthetischem Modell und PostgreSQL bestanden.
+
+## Startseite mit Regeltiteln (28.11.2026, lokal)
+
+Neue persönliche Overview-API, Regelfilter in „Meine Aufgaben“ und gespeicherte
+Regelherkunft bei Erstzuweisung. Additive Migration
+`20261128115356_TrackAssignmentRule` ergänzt `sales_task_assignments.RuleCode`;
+Anwendung durch den bestehenden EF-Startup. Sales-Backend und -Frontend
+gemeinsam ausrollen. Kein Deployment und keine Änderung produktiver Daten.
+Frontendbuild und Browsertest bestanden, einschließlich zweier Regeln derselben
+Kategorie, getrennter Filterung, Zähler, leerer Regel und Rückkehr zu allen Aufgaben.
+58 PostgreSQL-Prüfungen einschließlich Migration, gespeicherter Regelherkunft,
+Umbenennung, inaktiver/leerer/fehlender Regeln sowie Zählerpartition bestanden.
+Die 1.152 Kategorievergleiche und der MCP-/Chat-Integrationstest einschließlich
+Regelherkunft bei manueller Zuweisung bestanden ebenfalls. Testcontainer entfernt.
+
+## Aufgabenregeln über KI und MCP (28.11.2026, lokal)
+
+Sieben zusätzliche Werkzeuge und Prompt `sales_task_rules` sind im bestehenden
+Chat/MCP registriert. Backend sowie Frontend mit neuem Beispieltext benötigen
+einen Sales-Rollout; keine Migration, kein Shared-Paketupdate, keine neuen
+Credentials. Es wurde nichts live angelegt, aktiviert oder deployt.
+
+Bestanden: `tests/SalesStrategy` mit synthetischem Modell und echtem
+MCP-/SignalR-Transport gegen isoliertes PostgreSQL. Geprüft sind Katalog ohne
+Seiteneffekte, ungespeicherte Vorschau, Anlage/Bearbeitung, getrennte
+Aktivierung/Deaktivierung, Mandantenadminprüfung, andere Benutzer, Replay,
+veraltete Vorschläge und die Chat-Bestätigung samt verborgenem Approval-Token.
+Die CI setzt dafür `SALES_CHAT_TEST_POSTGRES` auf ihren isolierten Testservice.
+Zusätzlich bestanden die 52 Regel-/Defaultprüfungen, 1.152 Vergleiche der
+Standardzuordnungen sowie der Frontendbuild. Bestehende Vite-Bundlewarnung.
+Keine Live-Abnahme mit einem produktiven Modellanbieter.
+
+## Standard-Zuordnungen als DB-Defaults (28.11.2026, lokal)
+
+Die vier Kategorie-Zuordnungen werden beim ersten Regelkatalogzugriff bzw.
+Verteilungslauf mandantenbezogen automatisch gespeichert. Titel, Beschreibung,
+Priorität und Definition werden danach aus der DB gelesen. Seeding ergänzt
+nur fehlende Regeln. Kein direkter Live-DB-Schreibzugriff, kein Deployment;
+Sales-Backend und Frontend müssen gemeinsam aktualisiert werden.
+Backendbuild, Frontendbuild, 48 bestehende Zielprofilprüfungen sowie der
+Regel-Editor-Browsertest einschließlich Standardanzeige und Zuordnungsvorschau
+bestanden. Die Standardprädikate wurden in 1.152 Kombinationen mit der
+bisherigen Kategorie-Switchlogik verglichen; alle stimmen überein.
+52 PostgreSQL-Prüfungen bestanden, darunter Default-Erstanlage, Wiederholung,
+Ergänzung fehlender Regeln, Erhalt eigener Änderungen und Deaktivierungen sowie
+tatsächliche Verteilung anhand bearbeiteter DB-Definitionen ohne doppelte
+WorkItems. Sales-Chat-/MCP-Prüfungen ebenfalls erfolgreich. Testcontainer
+anschließend entfernt; keine produktiven Daten verändert.
+
+## Aufgabenregel-Editor (28.11.2026, lokal)
+
+Neuer Navigationspunkt `/task-rules`, API `/api/task-rules`, Speicherung in der
+bestehenden Regeltabelle. Auswertung im vorhandenen Verteilungsjob, keine
+neue Migration und kein Shared-Paketupdate. Benötigt Sales-Backend und -Frontend
+aus diesem Quellstand. Keine Regel wurde live angelegt oder aktiviert;
+kein Deployment in dieser Umsetzung.
+
+Prüfung mit isoliertem PostgreSQL auf Port 55441:
+`dotnet run --project tests/TaskRules/TaskRules.csproj` (synthetische Daten).
+Testdatenbank `sales_rules_test`, Benutzer postgres, ausschließlich synthetisches
+Testpasswort `synthetic-rules-test`. Die CI stellt dafür einen eigenen
+PostgreSQL-Service bereit. Browser: `node tests/TaskRulesBrowser.mjs` mit
+synthetischer API, einschließlich UND/ODER, Entwurf, Vorschau, Bestätigung,
+Aktivierung/Deaktivierung, Bearbeitung, Mobilansicht und Leseberechtigung.
+Live-CRM, reale Mandantenregeln und der Online-Joblauf bleiben separat abzunehmen.
+
+Lokal bestanden: 44 PostgreSQL-Prüfungen einschließlich echter SQL-Ausführung,
+Mandantentrennung, Vorschau-Nachweisen, konkurrierender Bearbeitung,
+Lebenszyklus, Tagesverteilung und priorisierter Stapelverarbeitung über 500
+Treffer. Regel-Editor-Browsertest, bestehender Zielprofil-Browsertest und
+Frontend-Produktionsbuild bestanden. Vite meldet weiterhin die bekannte
+Bundle-Größenwarnung.
+Zusätzlich bestanden: 48 bestehende Zielprofil-/Verteilungsprüfungen,
+458 synthetische Zoho-Webhook-Prüfungen, Sales-Chat-/MCP-Prüfungen und zehn
+Navigations-/Reporttests. Die isolierte PostgreSQL-Testinstanz wurde nach
+Abschluss wieder entfernt.
+
 ## Deploymentbedarf zur Übergabe (28.11.2026)
 
 „0 / Ausstehend“ in der Plattform-Runtime-Übersicht ist durch die bisherige

@@ -69,6 +69,11 @@ public sealed partial class SalesTaskPlanningService
         var db = session.Context;
         await using var transaction = await LockAsync(db, ct);
         var changed = await AssignInDatabaseAsync(db, expected, recipient, DateTimeOffset.UtcNow, ct);
+        await CustomerOwnershipService.ReconcileAsync(db, await ownerMappings.RoutingAsync(db.CurrentTenantId, ct), DateTimeOffset.UtcNow, ct);
+        var requestedWorkIds = expected.Select(t => t.WorkItemId).ToArray();
+        if (await db.SalesTaskAssignments.AnyAsync(a => requestedWorkIds.Contains(a.WorkItemId)
+            && a.CustomerId != null && (a.MembershipId == null || a.MembershipId != recipient), ct))
+            throw new SalesTaskPlanConflictException("Bestandskundenaufgaben folgen der CRM-Benutzerzuordnung. Bitte dort den Verantwortlichen ändern.");
         if (transaction is not null) await transaction.CommitAsync(ct);
         return changed;
     }
@@ -95,6 +100,8 @@ public sealed partial class SalesTaskPlanningService
             }
             else if (match.Candidate is { } candidate)
             {
+                var definition = await db.SalesRuleDefinitions.AsNoTracking().SingleOrDefaultAsync(r =>
+                    r.Code == candidate.RuleCode && r.AutomationMode == TaskRuleEngine.Mode, ct);
                 var target = (candidate.TargetType, candidate.TargetId);
                 if (!addedTargets.Add(target) || await db.SalesTaskAssignments.AnyAsync(a =>
                     a.AssignedOn == today && a.TargetType == target.Item1 && a.TargetId == target.Item2, ct))
@@ -103,7 +110,8 @@ public sealed partial class SalesTaskPlanningService
                 {
                     Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, MembershipId = recipient, PlanId = plan,
                     WorkItemId = candidate.Work.Id, TargetType = candidate.TargetType, TargetId = candidate.TargetId,
-                    TaskType = candidate.TaskType, Title = candidate.Work.Title, Industry = candidate.Industry, AssignedOn = today
+                    TaskType = candidate.TaskType, Title = candidate.Work.Title, Industry = candidate.Industry, AssignedOn = today, RuleCode = candidate.RuleCode,
+                    RuleScope = definition is null ? null : TaskRuleEngine.Read(definition).Scope
                 });
             }
             changed++;
@@ -133,7 +141,7 @@ public sealed partial class SalesTaskPlanningService
             .ToDictionaryAsync(a => a.Assignment.WorkItemId, ct);
         var candidates = ids.Any(id => !existing.ContainsKey(id))
             ? (await CandidatesAsync(db, now, ct)).Where(c => ids.Contains(c.Work.Id) && !c.Work.RequiresApproval)
-                .ToDictionary(c => c.Work.Id)
+                .GroupBy(c => c.Work.Id).ToDictionary(g => g.Key, g => g.First())
             : new Dictionary<Guid, Candidate>();
         return ids.Select(id =>
         {

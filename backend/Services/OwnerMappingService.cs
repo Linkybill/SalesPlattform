@@ -29,7 +29,9 @@ public sealed record OwnerMappingDto(
     string CrmOwnerName,
     string? CrmOwnerEmail,
     DateTimeOffset UpdatedAt,
-    string? UpdatedBy);
+    string? UpdatedBy,
+    Guid? MembershipId = null,
+    string? Role = null);
 
 public sealed record OwnerMappingResponse(
     OwnerMappingCurrentUser CurrentUser,
@@ -38,8 +40,12 @@ public sealed record OwnerMappingResponse(
 
 public sealed record SaveOwnerMappingRequest(
     string PlatformUserEmail,
-    Guid? CrmOwnerId,
-    string? PlatformUserSubject = null);
+    Guid? CrmOwnerId = null,
+    string? PlatformUserSubject = null,
+    Guid[]? CrmOwnerIds = null,
+    string? Role = null,
+    string? PreviousPlatformUserEmail = null,
+    Guid? PreviousCrmOwnerId = null);
 
 /// <summary>
 /// Stores the tenant-specific mapping between an Identity Platform account and
@@ -50,7 +56,8 @@ public sealed class OwnerMappingService(
     PlatformTenantDbContextFactory<SalesPlattformDbContext> dbFactory,
     IApplicationSettingsStore settingsStore,
     IOptions<ApplicationSettingsOptions> settingsOptions,
-    TenantAdminAccessService tenantAdminAccess)
+    TenantAdminAccessService tenantAdminAccess,
+    SalesTeamDirectory directory)
 {
     public const string SettingKey = "crm.ownerMappings";
 
@@ -80,13 +87,14 @@ public sealed class OwnerMappingService(
                 owner.Id,
                 owner.DisplayName,
                 owner.Email,
-                owner.IsActive))
+                owner.IsActive && owner.SourceDeletedAt == null))
             .ToArrayAsync(cancellationToken);
 
         var ownerById = owners.ToDictionary(owner => owner.Id);
         var ownerByEmail = owners
             .Where(owner => !string.IsNullOrWhiteSpace(owner.Email))
             .GroupBy(owner => NormalizeEmail(owner.Email) ?? owner.Email!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() == 1)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
         var responseMappings = mappings
             .Select(mapping => ResolveOwner(mapping, ownerById, ownerByEmail) is { } owner
@@ -97,7 +105,7 @@ public sealed class OwnerMappingService(
                     owner.DisplayName,
                     owner.Email,
                     mapping.UpdatedAt,
-                    mapping.UpdatedBy)
+                    mapping.UpdatedBy, mapping.MembershipId, mapping.Role)
                 : null)
             .Where(mapping => mapping is not null)
             .Cast<OwnerMappingDto>()
@@ -117,105 +125,136 @@ public sealed class OwnerMappingService(
         if (email is null)
             throw new ArgumentException("Bitte eine gültige Plattform-E-Mail-Adresse hinterlegen.", nameof(request));
 
-        if (request.CrmOwnerId is null || request.CrmOwnerId == Guid.Empty)
-            throw new ArgumentException("Bitte einen CRM-Besitzer auswählen.", nameof(request));
+        var requestedIds = request.CrmOwnerIds ?? (request.CrmOwnerId is Guid selected ? [selected] : []);
+        if (requestedIds.Length is < 1 or > 100 || requestedIds.Contains(Guid.Empty))
+            throw new ArgumentException("Bitte 1 bis 100 CRM-Besitzer auswählen.", nameof(request));
+        requestedIds = requestedIds.Distinct().ToArray();
+        if (request.Role is not (null or "primary" or "representative"))
+            throw new ArgumentException("Bitte Verantwortlich oder Vertretung auswählen.");
+        var members = (await directory.GetAsync(user, cancellationToken))
+            .Where(m => string.Equals(m.Email, email, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (members.Length != 1)
+            throw new ArgumentException("Die E-Mail muss genau einem aktiven Sales-Benutzer dieses Mandanten gehören.");
 
         await using var session = await dbFactory.OpenAsync(cancellationToken);
-        var owner = await session.Context.SalesOwners
+        await using var transaction = await SalesTaskPlanningService.LockAsync(session.Context, cancellationToken);
+        var owners = await session.Context.SalesOwners
             .AsNoTracking()
-            .SingleOrDefaultAsync(candidate => candidate.Id == request.CrmOwnerId && candidate.IsActive, cancellationToken);
-        if (owner is null)
-            throw new ArgumentException("Der ausgewählte CRM-Besitzer ist nicht vorhanden oder nicht aktiv.", nameof(request));
+            .Where(candidate => requestedIds.Contains(candidate.Id) && candidate.IsActive && candidate.SourceDeletedAt == null).ToArrayAsync(cancellationToken);
+        if (owners.Length != requestedIds.Length)
+            throw new ArgumentException("Mindestens ein ausgewählter CRM-Besitzer ist nicht vorhanden oder nicht aktiv.", nameof(request));
 
         var mappings = await LoadMappingsAsync(user, cancellationToken);
         var subject = NormalizeSubject(request.PlatformUserSubject);
-        var existing = mappings.FirstOrDefault(mapping =>
-            (!string.IsNullOrWhiteSpace(subject)
-                && string.Equals(mapping.PlatformUserSubject, subject, StringComparison.Ordinal))
-            || string.Equals(mapping.PlatformUserEmail, email, StringComparison.OrdinalIgnoreCase));
-
-        if (existing is null)
+        if (request.PreviousPlatformUserEmail is not null || request.PreviousCrmOwnerId is not null)
         {
-            mappings.Add(new PersistedOwnerMapping(
-                subject,
-                email,
-                owner.Id,
-                DateTimeOffset.UtcNow,
-                ActorName(user),
-                owner.Email));
+            var previousEmail = NormalizeEmail(request.PreviousPlatformUserEmail);
+            if (previousEmail is null || request.PreviousCrmOwnerId is null || requestedIds.Length != 1)
+                throw new ArgumentException("Zum Bearbeiten bitte genau eine bestehende Zuordnung auswählen.");
+            var previous = mappings.SingleOrDefault(m => m.CrmOwnerId == request.PreviousCrmOwnerId
+                && string.Equals(m.PlatformUserEmail, previousEmail, StringComparison.OrdinalIgnoreCase));
+            if (previous is null) throw new ArgumentException("Die Zuordnung existiert nicht mehr. Bitte die Übersicht aktualisieren.");
+            if (mappings.Any(m => m != previous && m.CrmOwnerId == requestedIds[0]
+                && string.Equals(m.PlatformUserEmail, email, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException("Diese Zuordnung existiert bereits. Bitte die vorhandene Zeile bearbeiten.");
+            mappings.Remove(previous);
         }
-        else
+        foreach (var owner in owners)
         {
-            existing.PlatformUserSubject = subject ?? existing.PlatformUserSubject;
-            existing.PlatformUserEmail = email;
-            existing.CrmOwnerId = owner.Id;
-            existing.CrmOwnerEmail = owner.Email;
-            existing.UpdatedAt = DateTimeOffset.UtcNow;
-            existing.UpdatedBy = ActorName(user);
+            var assigned = mappings.Where(m => m.CrmOwnerId == owner.Id).ToArray();
+            if (assigned.Length > 1 || assigned.Any(m => !string.Equals(m.PlatformUserEmail, email, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"CRM-Benutzer '{owner.DisplayName}' ist bereits zugeordnet. Bitte die bestehende Zuordnung bearbeiten oder löschen.");
+            var existing = mappings.FirstOrDefault(mapping =>
+                mapping.CrmOwnerId == owner.Id && string.Equals(mapping.PlatformUserEmail, email, StringComparison.OrdinalIgnoreCase));
+
+            if (existing is null)
+            {
+                existing = new PersistedOwnerMapping(
+                    subject,
+                    email,
+                    owner.Id,
+                    DateTimeOffset.UtcNow,
+                    ActorName(user),
+                    owner.Email);
+                mappings.Add(existing);
+            }
+            else
+            {
+                existing.PlatformUserSubject = subject ?? existing.PlatformUserSubject;
+                existing.PlatformUserEmail = email;
+                existing.CrmOwnerId = owner.Id;
+                existing.CrmOwnerEmail = owner.Email;
+                existing.UpdatedAt = DateTimeOffset.UtcNow;
+                existing.UpdatedBy = ActorName(user);
+            }
+            existing.MembershipId = members[0].Id;
+            existing.Role = "primary";
         }
 
         await SaveMappingsAsync(user, mappings, cancellationToken);
+        await CustomerOwnershipService.RequestAsync(session.Context, cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return await GetAsync(user, cancellationToken);
     }
 
     public async Task<OwnerMappingResponse> DeleteAsync(
         string platformUserEmail,
         ClaimsPrincipal user,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid? crmOwnerId = null)
     {
         await EnsureTenantAdminAsync(user, cancellationToken);
         var email = NormalizeEmail(platformUserEmail)
             ?? throw new ArgumentException("Bitte eine gültige Plattform-E-Mail-Adresse hinterlegen.", nameof(platformUserEmail));
+        await using var session = await dbFactory.OpenAsync(cancellationToken);
+        await using var transaction = await SalesTaskPlanningService.LockAsync(session.Context, cancellationToken);
         var mappings = await LoadMappingsAsync(user, cancellationToken);
-        mappings.RemoveAll(mapping => string.Equals(mapping.PlatformUserEmail, email, StringComparison.OrdinalIgnoreCase));
+        if (crmOwnerId is null && mappings.Count(m => string.Equals(m.PlatformUserEmail, email, StringComparison.OrdinalIgnoreCase)) > 1)
+            throw new ArgumentException("Bitte die konkrete CRM-Zuordnung auswählen, die entfernt werden soll.");
+        mappings.RemoveAll(mapping => string.Equals(mapping.PlatformUserEmail, email, StringComparison.OrdinalIgnoreCase)
+            && (crmOwnerId is null || mapping.CrmOwnerId == crmOwnerId));
         await SaveMappingsAsync(user, mappings, cancellationToken);
+        await CustomerOwnershipService.RequestAsync(session.Context, cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return await GetAsync(user, cancellationToken);
     }
 
-    public async Task<Guid?> ResolveOwnerIdAsync(
+    public async Task<Guid[]> ResolveOwnerIdsAsync(
         ClaimsPrincipal user,
         SalesPlattformDbContext db,
         CancellationToken cancellationToken = default)
     {
         var email = NormalizeEmail(UserEmail(user));
         var subject = NormalizeSubject(user.FindFirstValue("sub"));
-        var mappings = await LoadMappingsAsync(user, cancellationToken);
-        var mapping = mappings.FirstOrDefault(candidate =>
-            (!string.IsNullOrWhiteSpace(subject)
-                && string.Equals(candidate.PlatformUserSubject, subject, StringComparison.Ordinal))
-            || (email is not null
-                && string.Equals(candidate.PlatformUserEmail, email, StringComparison.OrdinalIgnoreCase)));
-
-        if (mapping is not null
-            && mapping.CrmOwnerId != Guid.Empty
-            && await db.SalesOwners.AsNoTracking().AnyAsync(
-                owner => owner.Id == mapping.CrmOwnerId && owner.IsActive,
-                cancellationToken))
+        var allMappings = await LoadMappingsAsync(user, cancellationToken);
+        var mappings = allMappings.Where(candidate =>
+            !string.IsNullOrWhiteSpace(candidate.PlatformUserSubject)
+                ? subject is not null && candidate.PlatformUserSubject == subject
+                : email is not null && string.Equals(candidate.PlatformUserEmail, email, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var owners = await db.SalesOwners.AsNoTracking().ToArrayAsync(cancellationToken);
+        var active = owners.Where(o => o.IsActive && o.SourceDeletedAt == null).ToArray();
+        Guid? UniqueEmailOwner(string? value)
         {
-            return mapping.CrmOwnerId;
+            var normalized = NormalizeEmail(value);
+            if (normalized is null) return null;
+            var matches = active.Where(o => NormalizeEmail(o.Email) == normalized).Select(o => o.Id).ToArray();
+            return matches.Length == 1 ? matches[0] : null;
         }
+        if (mappings.Length == 0)
+            return UniqueEmailOwner(email) is Guid fallback && !allMappings.Any(m => m.CrmOwnerId == fallback) ? [fallback] : [];
 
-        if (mapping is not null && NormalizeEmail(mapping.CrmOwnerEmail) is { } mappedEmail)
+        var result = new HashSet<Guid>();
+        foreach (var mapping in mappings)
         {
-            var mappedOwnerId = await db.SalesOwners
-                .AsNoTracking()
-                .Where(owner => owner.IsActive
-                    && owner.Email != null
-                    && owner.Email.ToUpper() == mappedEmail.ToUpper())
-                .Select(owner => (Guid?)owner.Id)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (mappedOwnerId.HasValue)
-                return mappedOwnerId;
+            if (allMappings.Count(m => m.CrmOwnerId == mapping.CrmOwnerId) != 1) continue;
+            var owner = owners.SingleOrDefault(o => o.Id == mapping.CrmOwnerId);
+            if (owner is not null)
+            {
+                if (owner.IsActive && owner.SourceDeletedAt == null) result.Add(owner.Id);
+            }
+            else if (UniqueEmailOwner(mapping.CrmOwnerEmail) is Guid recovered) result.Add(recovered);
         }
-
-        if (email is null)
-            return null;
-
-        return await db.SalesOwners
-            .AsNoTracking()
-            .Where(owner => owner.Email != null && owner.Email.ToUpper() == email.ToUpper())
-            .Select(owner => (Guid?)owner.Id)
-            .FirstOrDefaultAsync(cancellationToken);
+        return result.ToArray();
     }
 
     private async Task EnsureTenantAdminAsync(
@@ -224,6 +263,13 @@ public sealed class OwnerMappingService(
     {
         if (!await tenantAdminAccess.IsCurrentTenantAdminAsync(user, cancellationToken))
             throw new UnauthorizedAccessException("Nur Tenant-Administratoren dürfen CRM-Benutzerzuordnungen verwalten.");
+    }
+
+    internal async Task<OwnershipMapping[]> RoutingAsync(Guid tenant, CancellationToken ct)
+    {
+        var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", tenant.ToString())]));
+        return (await LoadMappingsAsync(user, ct)).Select(m => new OwnershipMapping(
+            m.CrmOwnerId, m.MembershipId, m.Role)).ToArray();
     }
 
     private async Task<List<PersistedOwnerMapping>> LoadMappingsAsync(
@@ -237,23 +283,33 @@ public sealed class OwnerMappingService(
         if (value is null)
             return [];
 
+        List<PersistedOwnerMapping> mappings;
         try
         {
             if (value.Value.ValueKind == JsonValueKind.String)
             {
                 var legacyJson = value.Value.GetString();
-                return string.IsNullOrWhiteSpace(legacyJson)
+                mappings = string.IsNullOrWhiteSpace(legacyJson)
                     ? []
                     : JsonSerializer.Deserialize<List<PersistedOwnerMapping>>(legacyJson, JsonOptions) ?? [];
             }
-
-            return value.Value.Deserialize<List<PersistedOwnerMapping>>(JsonOptions) ?? [];
+            else mappings = value.Value.Deserialize<List<PersistedOwnerMapping>>(JsonOptions) ?? [];
         }
         catch (JsonException)
         {
             throw new InvalidOperationException(
                 $"Die Einstellung '{SettingKey}' enthält kein gültiges Mapping-JSON.");
         }
+        // Resolve legacy email-only IDs before uniqueness checks and access evaluation.
+        await using var session = await dbFactory.OpenReadOnlyAsync(cancellationToken);
+        var owners = await session.Context.SalesOwners.AsNoTracking().ToArrayAsync(cancellationToken);
+        foreach (var mapping in mappings.Where(m => !owners.Any(o => o.Id == m.CrmOwnerId)))
+        {
+            var email = NormalizeEmail(mapping.CrmOwnerEmail);
+            var matches = email is null ? [] : owners.Where(o => NormalizeEmail(o.Email) == email).ToArray();
+            if (matches.Length == 1) mapping.CrmOwnerId = matches[0].Id;
+        }
+        return mappings;
     }
 
     private async Task SaveMappingsAsync(
@@ -349,5 +405,7 @@ public sealed class OwnerMappingService(
         public string? CrmOwnerEmail { get; set; } = crmOwnerEmail;
         public DateTimeOffset UpdatedAt { get; set; } = updatedAt;
         public string? UpdatedBy { get; set; } = updatedBy;
+        public Guid? MembershipId { get; set; }
+        public string? Role { get; set; }
     }
 }

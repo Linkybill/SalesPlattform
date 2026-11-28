@@ -2977,6 +2977,32 @@ namespace SalesPlattform.Backend.Data.Migrations
                     b.ToTable("sales_owner_change_requests", (string)null);
                 });
 
+            modelBuilder.Entity("SalesPlattform.Backend.Data.SalesOwnershipReconciliation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CheckedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CompletedRevision")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Revision")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique();
+
+                    b.ToTable("sales_ownership_reconciliation", (string)null);
+                });
+
             modelBuilder.Entity("SalesPlattform.Backend.Data.SalesPipeline", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3700,17 +3726,35 @@ namespace SalesPlattform.Backend.Data.Migrations
                     b.Property<DateOnly>("AssignedOn")
                         .HasColumnType("date");
 
+                    b.Property<string>("AssignmentIssue")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("AssignmentOwnerId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset?>("CrmCompletedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Industry")
                         .HasColumnType("text");
 
-                    b.Property<Guid>("MembershipId")
+                    b.Property<Guid?>("MembershipId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("PlanId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("RuleCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("RuleScope")
+                        .HasColumnType("text");
 
                     b.Property<Guid>("TargetId")
                         .HasColumnType("uuid");
@@ -3734,6 +3778,8 @@ namespace SalesPlattform.Backend.Data.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CustomerId");
 
                     b.HasIndex("TenantId", "WorkItemId")
                         .IsUnique();

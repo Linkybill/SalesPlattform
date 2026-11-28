@@ -1,5 +1,229 @@
 # Offene Punkte, Entscheidungen und Status
 
+## Eindeutige Zuordnung ist der Aufgabenempfänger (28.11.2026)
+
+Aus der letzten Vorgabe ein CRM-Benutzer → genau ein Plattformbenutzer folgt:
+keine zusätzliche Rolle zur Bestätigung oder bloßen Mitansicht. Jede gültige,
+eindeutige Zuordnung mit verifizierter Mitgliedschaft erhält die Aufgaben.
+Vertretung wird durch Bearbeiten der Zuordnung abgebildet. Ein Plattformbenutzer
+kann mehrere CRM-Benutzer übernehmen. Alte Mehrfachkonflikte bleiben gesperrt.
+
+## Regelmodell, feste Kundentrennung und verknüpfte Daten (28.11.2026)
+
+Verbindlicher Auftrag: Regel-ID plus displayName, Beschreibung und Definition;
+keine separat wählbare Aufgabenkategorie und kein zweiter Navigations-/Aufgabentitel.
+Bestandskunden haben mindestens einen nicht gelöschten Deal mit Status won am
+Kunden, auch wenn weitere Deals offen sind. Bestandskundenregeln werden unabhängig
+von Zielprofilen erzeugt und direkt über das eindeutige CRM-Kundenbesitzer-Mapping
+zugewiesen. Restregeln schließen solche Kunden fest aus und werden ausschließlich
+über Mitarbeiter-/Zeitraumziele mit positiver Regelmenge angewandt.
+
+Das Aufgabenziel (Kunde/Lead/Deal/bestehender Vorgang) ist unabhängig von der
+Filterdatenquelle: Bedingungen auf Ziel, verknüpften Kunden, Leads und Deals
+können kombiniert werden. UND-Bedingungen derselben verknüpften Quelle einer
+Gruppe müssen am selben Datensatz gelten; zwischen Gruppen gilt ODER. Keine
+freien SQL-Fragmente. Vorschau, Ausführung und KI-Katalog teilen diese Semantik.
+Historische Kategorien werden nur zur Alt-Datenauflösung verwendet. Migration,
+Tests, Veröffentlichung und Live-Prüfung sind Teil des Auftrags.
+
+## CRM-Benutzer eindeutig zuordnen (28.11.2026)
+
+Neuester Auftrag ersetzt Mehrfachzuordnung desselben CRM-Benutzers: pro Tenant
+darf ein CRM-Benutzer nur einem Plattformbenutzer zugeordnet sein, unabhängig
+von der Rolle. Ein Plattformbenutzer darf weiterhin mehrere CRM-Benutzer haben.
+Prüfung im serverseitigen Planungslock vor dem gemeinsamen Speichern, auch bei
+Bearbeitung und Mehrfachauswahl. Ein Wechsel ersetzt das bisherige Paar ohne
+automatisch eine Vertretung zurückzulassen. Alt-Konflikte werden angezeigt und
+nicht willkürlich bereinigt; sie dürfen keine automatischen Zuweisungen auslösen.
+
+## Kompakte Zuordnungsübersicht (28.11.2026)
+
+Neuester Benutzerauftrag ersetzt den Formularaufbau: links Plattformbenutzer
+ohne Zuordnung, rechts CRM-Benutzer ohne Zuordnung, darunter bestehende Paare
+als Tabelle mit Bearbeiten/Löschen/Neu. Alle drei Bereiche gleichzeitig sichtbar.
+Der Editor bietet links die Plattformauswahl und rechts die CRM-Auswahl inklusive
+Vorschlägen. Beim Bearbeiten wird ein Paar in einem Settings-Schreibvorgang ersetzt;
+bei ungültiger Auswahl bleibt die bisherige Zuordnung erhalten.
+
+## Rollen verständlich ändern und weitere Zuordnungen pflegen (28.11.2026)
+
+Gespeicherte Vertretungen benötigen keine erneute Bestätigung. Rollenänderungen
+werden nach ihrer Wirkung beschriftet: Aufgaben zuweisen oder nur als Vertretung
+einsetzen. Technische ID-Texte entfallen. Jede bestehende Zuordnung bietet einen
+Einstieg zum Ergänzen weiterer CRM-Benutzer für genau diesen Plattformbenutzer.
+
+## Eigenständige Benutzerzuordnung statt AppSettings (28.11.2026)
+
+Benutzerauftrag: Zuordnungen werden auf einer eigenständigen Hauptseite mit
+Vorschlägen, Such-/Statusfiltern und echter Auswahl aktiver Plattformbenutzer
+gepflegt. Keine Eingabe von E-Mail oder internen IDs erforderlich. Der generische
+Manifest-Listeneditor entfällt; bestehende Werte bleiben im tenantgebundenen Store
+erhalten. Verantwortliche und Vertretungen werden am Vorschlag direkt zugeordnet.
+
+## Explizite Bestandskunden-Zuständigkeit und Abgleich (28.11.2026)
+
+Umsetzung beauftragt: gespeicherte Aufgaben-Zuweisungen zu Kunden mit mindestens
+einem nicht gelöschten gewonnenen Deal folgen dem CRM-Kundenbesitzer. Offene
+Aufgaben werden bei Besitzer-/Mappingänderung abgeglichen, erledigte bleiben
+historisch unverändert. Unstrukturierte Arbeitslistenvorgänge ohne gespeicherte
+Aufgabenzuweisung werden dabei nicht nachträglich verteilt. Dieser Abgleich
+ersetzt nicht die noch ausstehende Trennung der Regelgenerierung nach Kundentyp.
+
+Mappings erhalten eine serverseitig verifizierte Plattform-Mitgliedschaft und
+eine Rolle (verantwortlich/Vertretung). Ein Verantwortlicher je CRM-Besitzer;
+mehrdeutige Alt-Mappings werden nicht willkürlich aufgelöst. Fehlende Zuordnung
+führt zu einer gespeicherten Aufgabe ohne Empfänger mit Klärungsgrund.
+Vertretungen sehen dieselbe Aufgabe, erzeugen keine Duplikate.
+
+Ein Shared-App-Job prüft minütlich einen dauerhaften Änderungsauftrag und führt
+spätestens stündlich einen vollständigen Abgleich aus. CRM-Änderungen und neue
+Zuweisungen signalisieren atomar über Datenbanktrigger; Mappingänderungen nach
+erfolgreichem Settings-Speichern. Wiederholungen sind idempotent, Änderungen
+werden protokolliert. Keine CRM-Besitzer werden zurückgeschrieben.
+
+## Mehrere CRM-Benutzer pro Plattformbenutzer (28.11.2026)
+
+Mappings werden als einzelne Plattformbenutzer/CRM-Besitzer-Paare geführt.
+Weitere Zuordnungen ergänzen statt ersetzen; mehrere Besitzer können gemeinsam
+ausgewählt werden. Entfernen betrifft nur das konkrete Paar. Arbeitsliste und
+Vorgangszugriff berücksichtigen sämtliche expliziten aktiven Besitzerzuordnungen.
+Ohne explizites Mapping bleibt der eindeutige E-Mail-Fallback bestehen.
+Dies bildet manuell eingerichtete Vertretungen ab, keinen Vertretungszeitplan.
+Der oben dokumentierte Bestandskunden-Abgleich ergänzt inzwischen den Wechsel
+gespeicherter Aufgabenempfänger bei Änderungen der Verantwortung.
+
+## Vorschläge für CRM-Benutzerzuordnung (28.11.2026)
+
+Adminoberfläche ins Menü einbinden. CRM-Besitzer mit aktiven Sales-Mitgliedern
+anhand vollständigem Vor-/Nachnamen oder E-Mail vergleichen. CRM liefert bislang
+DisplayName; deshalb vollständige Namensbestandteile normalisieren, nicht aus
+einzelnen Vornamen Identität ableiten. Mehrdeutige Treffer kennzeichnen, bestehende
+Zuordnungen ausschließen. Vorschlag auswählen befüllt nur das Formular; erst
+explizites Speichern übernimmt die Zuordnung. Keine automatische Namenszuweisung.
+
+## Datenquelle bestehender Regeln ändern (28.11.2026)
+
+Die bisherige Sperre zwischen Zuordnungs- und Erzeugungsregeln entfällt.
+Quellenwechsel setzt im Editor die Filter zurück; Speichern deaktiviert wie
+bisher bis zur erneuten Prüfung. Zugewiesene Aufgaben bleiben erhalten;
+unzugewiesene Erzeugungsvorgänge einer nun als work-item definierten Regel
+werden beim nächsten Bereinigungslauf geschlossen und nicht neu verteilt.
+
+## Regelanlage und Bearbeitung als Dialog (28.11.2026)
+
+Der bisherige Inline-Editor unter der Regelliste wird beim Klick leicht übersehen.
+Anlegen/Bearbeiten öffnet deshalb einen nativen modalen Dialog mit Fokus im
+Regelnamen, eigenem Scrollbereich und sichtbaren Fehler-/Statusmeldungen.
+Während einer laufenden Aktion kann der Dialog nicht geschlossen werden.
+
+## Regelaktionen sichtbar halten (28.11.2026)
+
+Lange Regelbeschreibungen übernehmen globales nowrap der Tabellenzellen und
+verbreitern den Grid-Inhalt. Dadurch geraten Anlegen/Bearbeiten rechts außerhalb
+des sichtbaren Bereichs. Regelseite begrenzen, Texte umbrechen und auf schmalen
+Bildschirmen gestapelte Tabellenzeilen anzeigen. Aktion „Öffnen“ heißt „Bearbeiten“.
+
+## Vertriebsassistent: zusammenhängendes Fachmodell (28.11.2026)
+
+Der Assistent benötigt eine gemeinsame Modellbeschreibung für Chat und MCP:
+CRM-Daten, Quellen/Kategorien, Regel, Profil, Zeitraum und Zuweisung samt Grenzen.
+Werkzeugaufrufe dürfen nicht durch die bisherigen 300/600 Ausgabetokens unnötig
+abgeschnitten werden. Fachliche Rückfragen bleiben kurz; technische Übersetzung
+ist Aufgabe des Assistenten. Validierungsfehler sollen konkrete Schemafehler
+benennen. Modellanweisung und Transporttests sind keine Live-Verhaltensabnahme.
+
+## KI darf Regelanlage nicht mit Empfängerplanung vermischen (28.11.2026)
+
+Weitere Fehlantwort: source/category vertauscht, nicht unterstützte Quelle contact
+und erfundene Felder lastContactDate/pipelineStageId, technische Pflichtfragen an
+Benutzer. Werkzeugschemas erhalten Feldbeschreibungen; die Anleitung übernimmt
+die technische Übersetzung selbst. Nicht unterstützte Kunden-/Kontaktquellen
+müssen als Grenze benannt werden, nicht durch eine Deal-Regel still ersetzt.
+
+Gemeldeter Fehler: Der Vertriebschat fordert bei Regelanlage Team/Person oder
+unverteilte Aufgaben sowie priority 1–5 an. Das Regelschema enthält keine
+Empfängerzuweisung und verwendet Priorität 0–100. Gemeinsame Chat-/MCP-Anleitung
+und Werkzeugbeschreibungen müssen diese Trennung ausdrücklich vorgeben.
+Regelanlage allein ist kein Auftrag für Mitarbeiter-/Zeitraumplanung oder
+Einzelzuweisungen. Technische Katalogantworten sind zur Aufgabenerfüllung zu
+verwenden, nicht als englische JSON-Erklärung auszugeben.
+
+## Regeln nur aus wirksamen Mitarbeiterzielen (28.11.2026)
+
+Entscheidung: Eine Regel enthält keinen Zeitplan. Profile und persönliche Ziele
+enthalten Mengen je Regel. Nur zugewiesene persönliche Ziele oder aktuell gültige
+Zeitraumziele lösen automatische Regelanwendung aus. Zeitraumziele ersetzen nur
+für ihre gespeicherte Zielgruppe die persönlichen Ziele; außerhalb gelten diese
+weiter. Ohne wirksame Zuweisung keine Erzeugung. Bereits zugewiesene Aufgaben
+bleiben erhalten und zählen je Regel gegen das Tagesziel. Die Umsetzung wird
+lokal geprüft; kein neuer Rollout.
+
+## Meine Aufgaben nach Regeltitel (28.11.2026)
+
+Die linke Navigation soll gespeicherte Regeltitel statt nur der vier Kategorien
+zeigen. Neue automatische und manuelle Zuweisungen speichern deshalb den
+stabilen Code der tatsächlich angewendeten Regel. Umbenennen aktualisiert die
+Anzeige, ohne die Zuordnung zu ändern. Aktive Regeln bleiben auch mit null
+Aufgaben sichtbar; inaktive Regeln mit eigenem Aufgabenbestand ebenfalls.
+Altzuweisungen verwenden die nachgewiesene eigene Quellregel bzw. die bisherige
+Standardkategorie als Fallback. Unbekannte Kategorien bleiben separat sichtbar.
+
+## Aufgabenregeln über Vertriebschat und MCP (28.11.2026)
+
+Regelkatalog, gespeicherte Definitionen und Vorschau werden in den bestehenden
+Agenten eingebunden. Der Agent darf vollständige neue oder bearbeitete Regeln
+vorbereiten, aber nicht selbst speichern oder aktivieren. Dieselbe bestehende
+Bestätigungskarte und `sales_apply_change` übernehmen Speichern, Aktivieren und
+Deaktivieren als getrennte bestätigte Aktionen. Lesewerkzeuge und Vorschläge
+führen keine Initialisierung oder sonstige DB-Schreibvorgänge aus. Alle Wege
+prüfen die Mandantenadministration. Neue Regelvorschläge bekommen eine feste
+ID, damit wiederholte Bestätigung keine zweite Regel anlegt.
+
+## Standard-Zuordnungen als Datenbankregeln (28.11.2026)
+
+Die vier bisherigen Kategorie-Zuordnungen werden als aktive, ausführbare
+Defaults mit Titel, Beschreibung und UND/ODER-Definition gespeichert. Neue
+Quelle „work-item“ wertet vorhandene Arbeitsvorgänge aus; keine doppelten
+CRM-Aufgaben werden erzeugt. Fehlende Defaults werden mandantenbezogen ergänzt,
+vorhandene Änderungen/Deaktivierungen bleiben erhalten. Die zugrunde liegenden
+R-01–R-18 sind keine vollständig äquivalenten Lead-/Deal-Filter: Kalender,
+Eskalation, Relationen und Freigaben bleiben im bestehenden Workflow.
+
+## Eigene Aufgabenregeln (28.11.2026, Umsetzung)
+
+Mandantenadministratoren erhalten einen Editor für gespeicherte Regeln mit
+UND-Bedingungen in ODER-Gruppen, Vorschau und separater Aktivierung. Quellen
+sind importierte Deals (Pipeline/Stufe, Kundenbranche und letzter Kundenkontakt)
+oder Leads (Branche, Kontakt, Telefonnummer). Pipeline-Regeln erzeugen Aufgaben
+am Deal; keine mehrdeutige Umleitung auf einen Kundenkontakt. Die Ergebniskategorie
+ist eine der vier vorhandenen Kategorien. Speicherung nutzt die bestehenden
+mandantengebundenen SalesRuleDefinitions mit eigenem AutomationMode.
+
+Regeln werden zunächst als inaktive Entwürfe gespeichert. Jede Bearbeitung
+deaktiviert die Regel und verlangt eine neue Vorschau vor Aktivierung.
+Die Auswertung läuft im bestehenden Verteilungsjob vor der Zuweisung.
+Pro Regel und Ziel entsteht höchstens ein Vorgang; erledigte Vorgänge werden
+nicht automatisch erneut eröffnet. Überlappende eigene Regeln werden nach
+Priorität, dann Regel-ID ausgewertet. Bestehende Zuweisungen bleiben erhalten;
+nicht zugewiesene, nicht mehr passende Vorgänge werden aufgelöst. Kein freies SQL.
+
+## Kategorien fachlich und technisch erklären (28.11.2026)
+
+Benutzerauftrag: Zielprofile sollen die Bedeutung und Zusammensetzung der vier
+Aufgabenkategorien erklären. Beschreibungen werden gegen `CandidatesAsync` in
+`SalesTaskPlanningService` und die Quellregeln in `WorklistService` abgeglichen.
+Fachliche Kurztexte bleiben sichtbar; technische Auswahlbedingungen sind
+aufklappbar. Tagesziel, tatsächliche Zuweisung und sichtbarer Aufgabenbestand
+werden ausdrücklich unterschieden. Keine Änderung der Verteilungsregeln.
+
+## Kategorienfilter in Meine Aufgaben (28.11.2026)
+
+Benutzerauftrag: Die Aufgabentypen aus den Zielprofilen erscheinen links in
+„Meine Aufgaben“ als Navigationsfilter mit Anzahl in Klammern. Grundlage ist
+derselbe API-Typkatalog. „Alle Aufgaben“ setzt den Filter zurück. Zähler beziehen
+sich auf die geladene persönliche Liste (offen oder heute in Zoho erledigt),
+nicht auf Tagesziele. Auch leere Kategorien bleiben auswählbar.
+
 ## Fälligkeit von Sales-Aufgaben
 
 Zoho erhält die Fälligkeit beim Anlegen der Aufgabe. Danach verwaltet

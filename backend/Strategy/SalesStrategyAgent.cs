@@ -8,6 +8,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Options;
 using OpenAI;
 using System.ClientModel;
+using SalesPlattform.Backend.Services;
 
 namespace SalesPlattform.Backend.Strategy;
 
@@ -133,7 +134,6 @@ internal sealed partial class SalesStrategyAgent(ISalesChatModelFactory models, 
 
         var changes = new List<SalesPreparedChange>();
         using var chat = new FunctionInvokingChatClient(models.Create(selection)) { MaximumIterationsPerRequest = 6 };
-        if (report is not null)
         {
             chat.FunctionInvoker = async (call, cancellationToken) =>
             {
@@ -146,14 +146,29 @@ internal sealed partial class SalesStrategyAgent(ISalesChatModelFactory models, 
                     "sales_find_users" => "Sales-Benutzer nach Namen suchen",
                     "sales_list_tasks" => "Aufgaben abrufen",
                     "sales_list_user_tasks" => "Aufgaben der Person abrufen",
-                    "sales_daily_plan_options" => "Aufgabentypen und Branchen abrufen",
+                    "sales_daily_plan_options" => "Regeln und Branchen für Tagesziele abrufen",
                     "sales_prepare_assignment" => "Zuweisungsvorschlag vorbereiten",
                     "sales_prepare_daily_plan" => "Tagesprofil vorbereiten",
+                    "sales_rule_options" => "Regelfelder, Pipelines und Stufen nachschlagen",
+                    "sales_list_rules" => "Gespeicherte Aufgabenregeln suchen",
+                    "sales_get_rule" => "Regeldefinition laden",
+                    "sales_preview_rule" => "Regelentwurf auf passende Datensätze prüfen",
+                    "sales_prepare_rule" => "Regelentwurf zur Bestätigung vorbereiten",
+                    "sales_prepare_rule_activation" => "Regelvorschau und Aktivierung vorbereiten",
+                    "sales_prepare_rule_deactivation" => "Deaktivierung der Regel vorbereiten",
                     _ => "Sales-Daten prüfen"
                 };
-                await report(new("step", label));
-                var output = await call.Function.InvokeAsync(call.Arguments, cancellationToken);
-                await report(new("status", "Werkzeug abgeschlossen. Antwort wird formuliert."));
+                if (report is not null) await report(new("step", label));
+                object? output;
+                try { output = await call.Function.InvokeAsync(call.Arguments, cancellationToken); }
+                catch (Exception ex) when ((ex is ArgumentException or TaskRuleConflictException)
+                    && call.Function.Name is "sales_preview_rule" or "sales_prepare_rule" or "sales_prepare_rule_activation" or "sales_prepare_rule_deactivation")
+                {
+                    // Only known rule validation messages are returned, never infrastructure exceptions or stacks.
+                    output = new { error = "rule_validation", message = ex.Message,
+                        nextStep = "Technischen Fehler anhand sales_rule_options selbst korrigieren; bei Versionskonflikt Regel neu laden. Keine fachlichen Kriterien oder Freigaben erfinden." };
+                }
+                if (report is not null) await report(new("status", "Werkzeug abgeschlossen. Antwort wird formuliert."));
                 return output;
             };
         }
@@ -163,10 +178,11 @@ internal sealed partial class SalesStrategyAgent(ISalesChatModelFactory models, 
             UseProvidedChatClientAsIs = true,
             ChatOptions = new ChatOptions
             {
-                Instructions = string.Join("\n\n", Instructions, SalesChatSkills.TaskInstructions,
-                    SalesChatSkills.AssignmentInstructions, SalesChatSkills.DailyPlanInstructions),
+                Instructions = string.Join("\n\n", Instructions, SalesChatDomain.Instructions, SalesChatSkills.TaskInstructions,
+                    SalesChatSkills.AssignmentInstructions, SalesChatSkills.DailyPlanInstructions, SalesChatSkills.RuleInstructions),
                 Tools = [.. tools.AsAgentTools(), .. operations.AsAgentTools(changes)],
-                MaxOutputTokens = selection.Provider == "ollama" ? 300 : 600,
+                // This budget includes structured function arguments, not just the visible reply.
+                MaxOutputTokens = 4096,
                 Reasoning = selection.Provider == "ollama" && selection.Model.StartsWith("qwen", StringComparison.OrdinalIgnoreCase)
                     ? new ReasoningOptions { Effort = ReasoningEffort.None } : null
             }

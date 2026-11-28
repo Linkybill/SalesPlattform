@@ -11,6 +11,7 @@ using IdentityPlatform.Shared.Tenant;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.AI;
@@ -47,9 +48,36 @@ Check(SalesStrategyAgent.FormatNextCall(null).Contains("keinen passenden")
         "Prioritätsgrund", now, "normal", true, null)).Contains("Prioritätsgrund"),
     "quick answer uses the displayed priority reason and handles an empty list");
 
+var mappingOwners = new[] { new CrmOwnerOption(Guid.NewGuid(), "Müller, Anna", "crm@example.test", true),
+    new CrmOwnerOption(Guid.NewGuid(), "Bert Beispiel", "bert@example.test", true),
+    new CrmOwnerOption(Guid.NewGuid(), "Inaktiv", "anna@example.test", false) };
+var mappingUsers = new[] { new SalesTeamUser(Guid.NewGuid(), "anna@example.test") { FirstName = "Anna", LastName = "Muller" },
+    new SalesTeamUser(Guid.NewGuid(), "BERT@example.test") { FirstName = "Anderer", LastName = "Name" },
+    new SalesTeamUser(Guid.NewGuid(), "partial@example.test") { FirstName = "Anna", LastName = "Anders" } };
+var mappingState = new OwnerMappingResponse(new(null, null, null), mappingOwners, []);
+var suggestions = OwnerMappingSuggestions.Build(mappingState, mappingUsers);
+Check(suggestions.Length == 2 && suggestions[0].Candidates.Single().Email == "anna@example.test"
+    && suggestions[0].Candidates[0].Reason.Contains("Vor- und Nachname") && !suggestions[0].Ambiguous,
+    "Mapping suggestions match full normalized names, reversed order and accents, excluding inactive owners and partial names.");
+Check(suggestions[1].Candidates.Single().Email == "BERT@example.test", "Exact email also proposes a match when names differ.");
+Check(OwnerMappingSuggestions.Build(mappingState, [..mappingUsers,
+    new SalesTeamUser(Guid.NewGuid(), "anna2@example.test") { FirstName = "Anna", LastName = "Müller" }])[0].Ambiguous,
+    "Duplicate full names are marked ambiguous rather than automatically assigned.");
+var duplicateOwner = new CrmOwnerOption(Guid.NewGuid(), "Anna Müller", null, true);
+Check(OwnerMappingSuggestions.Build(mappingState with { CrmOwners = [mappingOwners[0], duplicateOwner] }, mappingUsers).All(s => s.Ambiguous),
+    "One platform user matching two CRM owners is also ambiguous.");
+var existingMapping = new OwnerMappingDto(null, "ANNA@example.test", mappingOwners[0].Id, "Anna Müller", null, DateTimeOffset.UtcNow, "test");
+Check(OwnerMappingSuggestions.Build(mappingState with { Mappings = [existingMapping], CrmOwners = [..mappingOwners, duplicateOwner] }, mappingUsers)
+    .All(s => s.CrmOwnerId != mappingOwners[0].Id || s.Candidates.All(c => c.Email != "anna@example.test"))
+    && OwnerMappingSuggestions.Build(mappingState with { Mappings = [existingMapping], CrmOwners = [duplicateOwner] }, mappingUsers)
+        .Single().Candidates.Any(c => c.Email == "anna@example.test"),
+    "Only existing pairs are excluded; a mapped platform user can receive another CRM owner.");
+Check(OwnerMappingSuggestions.Build(mappingState, [new SalesTeamUser(Guid.NewGuid(), "partial@example.test") { FirstName = "Anna" }])
+    .All(s => s.Candidates.Length == 0), "Missing surnames cannot generate name-only proposals.");
 var builder = WebApplication.CreateBuilder();
 builder.WebHost.UseUrls("http://127.0.0.1:0");
 builder.Logging.ClearProviders();
+builder.Logging.AddConsole().SetMinimumLevel(LogLevel.Critical).AddFilter("Microsoft.AspNetCore.SignalR", LogLevel.Error);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, SyntheticIdentity>("test", _ => { });
 builder.Services.AddAuthorization(options => options.AddPolicy("sales-access", policy => policy.RequireRole("sales-user")));
@@ -77,6 +105,8 @@ builder.Services.AddScoped<SalesTeamDirectory>();
 builder.Services.AddScoped<SalesTaskPlanningService>();
 builder.Services.AddScoped<TaskGoalProfileService>();
 builder.Services.AddScoped<TenantAdminAccessService>();
+builder.Services.AddScoped<OwnerMappingService>();
+builder.Services.AddScoped<CustomerOwnershipService>();
 builder.Services.AddSalesStrategy();
 builder.Services.AddSingleton<ISalesChatModelFactory, SyntheticModelFactory>();
 builder.Configuration["SalesAi:CompatibleEndpoint"] = "https://test-provider.invalid/v1";
@@ -87,6 +117,21 @@ await using var app = builder.Build();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapSalesStrategy();
+var ownerTests = app.MapGroup("/test/owner-mappings").RequireAuthorization("sales-access");
+ownerTests.AddEndpointFilter(async (context, next) => {
+    try { return await next(context); }
+    catch (UnauthorizedAccessException) { return Microsoft.AspNetCore.Http.Results.Forbid(); }
+    catch (ArgumentException ex) { return Microsoft.AspNetCore.Http.Results.BadRequest(new { message = ex.Message }); }
+});
+ownerTests.MapPut("/", (SaveOwnerMappingRequest request, ClaimsPrincipal user, OwnerMappingService service, CancellationToken ct) => service.SaveAsync(request, user, ct));
+ownerTests.MapPost("/reconcile", (CustomerOwnershipService service, CancellationToken ct) => service.RunAsync(false, ct));
+ownerTests.MapGet("/mine", (ClaimsPrincipal user, SalesTaskPlanningService service, CancellationToken ct) => service.MineAsync(user, ct));
+ownerTests.MapGet("/issues", (ClaimsPrincipal user, CustomerOwnershipService service, CancellationToken ct) => service.IssuesAsync(user, ct));
+ownerTests.MapDelete("/", (string email, Guid? ownerId, ClaimsPrincipal user, OwnerMappingService service, CancellationToken ct) => service.DeleteAsync(email, user, ct, ownerId));
+ownerTests.MapGet("/worklist", (ClaimsPrincipal user, OwnerMappingService service, PlatformTenantDbContextFactory<SalesPlattformDbContext> factory, CancellationToken ct) =>
+    new WorklistService(factory, service, null!, null!).GetAsync(user, false, ct));
+ownerTests.MapPost("/snooze/{id:guid}", async (Guid id, ClaimsPrincipal user, OwnerMappingService service, PlatformTenantDbContextFactory<SalesPlattformDbContext> factory, CancellationToken ct) =>
+    await new WorklistService(factory, service, null!, null!).SnoozeAsync(id, new(DateTimeOffset.UtcNow.AddHours(1), false), user, ct) is not null);
 app.MapPost("/v1/chat/completions", (JsonElement request) => new
 {
     id = "synthetic-response",
@@ -123,10 +168,16 @@ await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new()
 var tools = await mcp.ListToolsAsync();
 Check(tools.Select(tool => tool.Name).Order().SequenceEqual(new[] { "sales_apply_change", "sales_call_priorities",
     "sales_daily_plan_options", "sales_explain_priority", "sales_find_people", "sales_find_users", "sales_list_tasks", "sales_list_user_tasks", "sales_prepare_assignment",
-    "sales_prepare_daily_plan", "sales_renewal_risks" }), "MCP lists analysis and task tools");
+    "sales_prepare_daily_plan", "sales_renewal_risks", "sales_rule_options", "sales_list_rules", "sales_get_rule", "sales_preview_rule",
+    "sales_prepare_rule", "sales_prepare_rule_activation", "sales_prepare_rule_deactivation" }.Order()), "MCP lists analysis, task and rule tools");
 var prompts = await mcp.ListPromptsAsync();
-Check(prompts.Select(prompt => prompt.Name).Order().SequenceEqual(new[] { "sales_assignment", "sales_daily_plan", "sales_tasks" }),
+Check(prompts.Select(prompt => prompt.Name).Order().SequenceEqual(new[] { "sales_assignment", "sales_daily_plan", "sales_task_rules", "sales_tasks" }),
     "MCP exposes discoverable skills");
+foreach (var prompt in prompts)
+{
+    var contract = await mcp.GetPromptAsync(prompt.Name);
+    Check(JsonSerializer.Serialize(contract).Contains("FACHMODELL DER SALESPLATTFORM"), "Every MCP workflow carries the shared domain model.");
+}
 var invalidEvidence = await mcp.CallToolAsync("sales_explain_priority", new Dictionary<string, object?>());
 Check(invalidEvidence.IsError == true, "MCP dispatches and validates tool arguments");
 
@@ -287,6 +338,9 @@ static async Task CheckOperationsAsync(string connectionString, HttpClient http,
     }));
     await using var member = await Connect("sales");
     await using var admin = await Connect("sales-admin");
+    Check((await admin.CallToolAsync("sales_rule_options", new Dictionary<string, object?>())).IsError != true
+        && !await db.SalesRuleDefinitions.AnyAsync(), "Rule catalog tool never seeds defaults into an empty tenant.");
+    await TaskRuleDefaults.EnsureAsync(db, default);
     var mine = await member.CallToolAsync("sales_list_tasks", new Dictionary<string, object?>());
     Check(mine.IsError != true && JsonSerializer.Serialize(mine).Contains("Musterfirma")
         && !JsonSerializer.Serialize(mine).Contains("Fremdmandant"), "MCP shows only own tenant memberships and tasks");
@@ -327,7 +381,7 @@ static async Task CheckOperationsAsync(string connectionString, HttpClient http,
     var newApproval = newDraft.StructuredContent?.GetProperty("approval").GetString();
     var newSaved = await admin.CallToolAsync("sales_apply_change", new Dictionary<string, object?> { ["approval"] = newApproval });
     Check(newSaved.IsError != true && await db.SalesTaskAssignments.AnyAsync(a => a.WorkItemId == availableTask &&
-        a.TaskType == "cold-call" && a.MembershipId == SyntheticPlatform.Second), "manual first assignment keeps the inferred task type");
+        a.TaskType == "DEFAULT-COLD-CALL" && a.RuleCode == "DEFAULT-COLD-CALL" && a.RuleScope == "acquisition" && a.MembershipId == SyntheticPlatform.Second), "manual first assignment keeps the matching rule and its fixed scope");
 
     http.DefaultRequestHeaders.Remove("X-Test-Identity");
     http.DefaultRequestHeaders.Add("X-Test-Identity", "sales-admin");
@@ -344,6 +398,182 @@ static async Task CheckOperationsAsync(string connectionString, HttpClient http,
     var plan = await db.SalesTaskGoalPlans.AsNoTracking().SingleAsync();
     Check(plan.StartsOn == plan.EndsOn && plan.Audience.ToHashSet().SetEquals([SyntheticPlatform.First, SyntheticPlatform.Second]),
         "a confirmed chat draft saves today's plan for the eligible tenant audience");
+    await CheckRuleOperationsAsync(db, http, admin, member);
+    await CheckMultipleOwnersAsync(db, http);
+}
+
+static async Task CheckMultipleOwnersAsync(SalesPlattformDbContext db, HttpClient http)
+{
+    var owners = Enumerable.Range(1, 3).Select(n => new SalesOwner { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, DisplayName = $"Vertretung {n}", Email = $"owner{n}@example.test" }).ToArray();
+    db.AddRange(owners);
+    foreach (var owner in owners)
+    {
+        var workId = Guid.NewGuid();
+        db.SalesWorkItems.Add(new SalesWorkItem { Id = workId, TenantId = db.CurrentTenantId, WorkItemChainId = workId,
+            Title = owner.DisplayName, WorkItemType = "call-follow-up", Status = "open", OwnerId = owner.Id });
+    }
+    await db.SaveChangesAsync();
+    var request = new SaveOwnerMappingRequest("first@example.test", null, "sales", owners.Take(2).Select(o => o.Id).ToArray());
+    var saved = await http.PutAsJsonAsync("/test/owner-mappings/", request); saved.EnsureSuccessStatusCode();
+    Check((await saved.Content.ReadFromJsonAsync<OwnerMappingResponse>())!.Mappings.Count == 2, "Multiple owners are saved in one confirmed operation.");
+    saved = await http.PutAsJsonAsync("/test/owner-mappings/", request); saved.EnsureSuccessStatusCode();
+    Check((await saved.Content.ReadFromJsonAsync<OwnerMappingResponse>())!.Mappings.Count == 2, "Repeated saves do not duplicate owner pairs.");
+    var customer = new SalesCustomer { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, Name = "Zu betreuender Kunde", OwnerId = owners[0].Id };
+    var pipeline = new SalesPipeline { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, Key = "care-test", Name = "Test" };
+    var stage = new SalesPipelineStage { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, PipelineId = pipeline.Id, Key = "won", Name = "Gewonnen", StageType = "won" };
+    var careWork = new SalesWorkItem { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, Title = "Eigene Kundenbetreuung",
+        WorkItemChainId = Guid.NewGuid(), Status = "open", WorkItemType = "call-follow-up", OwnerId = owners[0].Id };
+    db.AddRange(customer, pipeline, stage, careWork);
+    db.Add(new SalesDeal { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, Name = "Abschluss", Status = "won", CustomerId = customer.Id,
+        PipelineId = pipeline.Id, PipelineStageId = stage.Id });
+    db.Add(new SalesTaskAssignment { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, WorkItemId = careWork.Id,
+        MembershipId = SyntheticPlatform.First, Title = careWork.Title, TaskType = "follow-up", TargetType = "customer", TargetId = customer.Id,
+        AssignedOn = SalesTaskPlanningService.LocalDay(DateTimeOffset.UtcNow) });
+    await db.SaveChangesAsync();
+    saved = await http.PutAsJsonAsync("/test/owner-mappings/", new SaveOwnerMappingRequest("second@example.test", owners[0].Id, Role: "primary"));
+    Check(saved.StatusCode == HttpStatusCode.BadRequest, "An occupied CRM user cannot be mapped to another platform user.");
+    Check((await http.PutAsJsonAsync("/test/owner-mappings/", new SaveOwnerMappingRequest("second@example.test", owners[0].Id, Role: "representative"))).StatusCode == HttpStatusCode.BadRequest,
+        "Representation does not bypass exclusive CRM ownership.");
+    saved = await http.PutAsJsonAsync("/test/owner-mappings/", new SaveOwnerMappingRequest("second@example.test", owners[0].Id, Role: "primary",
+        PreviousPlatformUserEmail: "first@example.test", PreviousCrmOwnerId: owners[0].Id));
+    saved.EnsureSuccessStatusCode();
+    var roles = (await saved.Content.ReadFromJsonAsync<OwnerMappingResponse>())!.Mappings.Where(m => m.CrmOwnerId == owners[0].Id).ToArray();
+    Check(roles.Length == 1 && roles[0].MembershipId == SyntheticPlatform.Second && roles[0].Role == "primary",
+        "Editing transfers exclusive ownership without retaining a second mapping.");
+    (await http.PostAsync("/test/owner-mappings/reconcile", null)).EnsureSuccessStatusCode();
+    Check((await db.SalesTaskAssignments.AsNoTracking().SingleAsync(a => a.WorkItemId == careWork.Id)).MembershipId == SyntheticPlatform.Second,
+        "Durable mapping request is consumed by the full job service and persists the new assignee.");
+    var beforeTick = (await db.SalesOwnershipReconciliations.AsNoTracking().SingleAsync()).CheckedAt;
+    (await http.PostAsync("/test/owner-mappings/reconcile", null)).EnsureSuccessStatusCode();
+    Check((await db.SalesOwnershipReconciliations.AsNoTracking().SingleAsync()).CheckedAt == beforeTick, "Idle minute tick skips a completed recent scan.");
+    await db.SalesOwnershipReconciliations.ExecuteUpdateAsync(s => s.SetProperty(x => x.CheckedAt, DateTimeOffset.UtcNow.AddHours(-2)));
+    (await http.PostAsync("/test/owner-mappings/reconcile", null)).EnsureSuccessStatusCode();
+    Check((await db.SalesOwnershipReconciliations.AsNoTracking().SingleAsync()).CheckedAt > beforeTick,
+        "Hourly safety scan runs even without a new event.");
+    var mine = await http.GetFromJsonAsync<AssignedSalesTask[]>("/test/owner-mappings/mine");
+    Check(!mine!.Any(a => a.Title == careWork.Title), "The former mapped user no longer sees the transferred task.");
+    (await http.DeleteAsync($"/test/owner-mappings/?email=second%40example.test&ownerId={owners[0].Id}")).EnsureSuccessStatusCode();
+    (await http.PostAsync("/test/owner-mappings/reconcile", null)).EnsureSuccessStatusCode();
+    Check((await http.GetStringAsync("/test/owner-mappings/issues")).Contains(careWork.Title), "Removing the primary surfaces the task in admin clarification.");
+    mine = await http.GetFromJsonAsync<AssignedSalesTask[]>("/test/owner-mappings/mine");
+    Check(!mine!.Any(a => a.Title == careWork.Title), "Unresolved tasks do not masquerade as personal assignments.");
+    saved = await http.PutAsJsonAsync("/test/owner-mappings/", request with { Role = "primary" }); saved.EnsureSuccessStatusCode();
+    (await http.PostAsync("/test/owner-mappings/reconcile", null)).EnsureSuccessStatusCode();
+    http.DefaultRequestHeaders.Remove("X-Test-Identity"); http.DefaultRequestHeaders.Add("X-Test-Identity", "sales");
+    http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "member");
+    var worklist = await http.GetStringAsync("/test/owner-mappings/worklist");
+    Check(worklist.Contains("Vertretung 1") && worklist.Contains("Vertretung 2") && !worklist.Contains("Vertretung 3"), "Personal worklist includes all mapped owners and excludes unrelated owners.");
+    Check((await http.PutAsJsonAsync("/test/owner-mappings/", request)).StatusCode == HttpStatusCode.Forbidden, "Regular users cannot add representation mappings.");
+    Check((await http.GetAsync("/test/owner-mappings/issues")).StatusCode == HttpStatusCode.Forbidden, "Clarification list is restricted to tenant admins.");
+    http.DefaultRequestHeaders.Remove("X-Test-Identity"); http.DefaultRequestHeaders.Add("X-Test-Identity", "sales-admin");
+    http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "synthetic");
+    saved = await http.PutAsJsonAsync("/test/owner-mappings/", request with { CrmOwnerIds = [owners[2].Id] }); saved.EnsureSuccessStatusCode();
+    Check((await saved.Content.ReadFromJsonAsync<OwnerMappingResponse>())!.Mappings.Count == 3, "Adding an owner preserves existing mappings.");
+    Check((await http.PutAsJsonAsync("/test/owner-mappings/", request with { CrmOwnerIds = [owners[0].Id, Guid.NewGuid()] })).StatusCode == HttpStatusCode.BadRequest, "A batch containing an invalid owner is rejected.");
+    Check((await http.DeleteAsync("/test/owner-mappings/?email=first%40example.test")).StatusCode == HttpStatusCode.BadRequest, "Legacy deletion cannot accidentally remove multiple mappings.");
+    var removed = await http.DeleteAsync($"/test/owner-mappings/?email=first%40example.test&ownerId={owners[1].Id}"); removed.EnsureSuccessStatusCode();
+    Check((await removed.Content.ReadFromJsonAsync<OwnerMappingResponse>())!.Mappings.Select(m => m.CrmOwnerId).ToHashSet().SetEquals([owners[0].Id, owners[2].Id]), "Pair deletion preserves all other CRM owner mappings.");
+    owners[0].IsActive = false; await db.SaveChangesAsync();
+    http.DefaultRequestHeaders.Remove("X-Test-Identity"); http.DefaultRequestHeaders.Add("X-Test-Identity", "sales");
+    http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "member");
+    worklist = await http.GetStringAsync("/test/owner-mappings/worklist");
+    Check(!worklist.Contains("Vertretung 1") && !worklist.Contains("Vertretung 2") && worklist.Contains("Vertretung 3"), "Removed and inactive owner mappings no longer grant worklist visibility.");
+    foreach (var owner in owners)
+    {
+        var workId = await db.SalesWorkItems.Where(w => w.OwnerId == owner.Id && w.Title == owner.DisplayName).Select(w => w.Id).SingleAsync();
+        var access = await http.PostAsync($"/test/owner-mappings/snooze/{workId}", null); access.EnsureSuccessStatusCode();
+        Check(await access.Content.ReadFromJsonAsync<bool>() == (owner.Id == owners[2].Id), "Single-item actions enforce the full current mapping set, including revocation.");
+    }
+    http.DefaultRequestHeaders.Remove("X-Test-Identity"); http.DefaultRequestHeaders.Add("X-Test-Identity", "sales-admin");
+    http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "synthetic");
+    var edit = new SaveOwnerMappingRequest("second@example.test", owners[1].Id, Role: "representative",
+        PreviousPlatformUserEmail: "first@example.test", PreviousCrmOwnerId: owners[2].Id);
+    Check((await http.PutAsJsonAsync("/test/owner-mappings/", edit with { CrmOwnerId = Guid.NewGuid() })).StatusCode == HttpStatusCode.BadRequest,
+        "Invalid edit is rejected without deleting the original mapping.");
+    var edited = await http.PutAsJsonAsync("/test/owner-mappings/", edit); edited.EnsureSuccessStatusCode();
+    var editedMappings = (await edited.Content.ReadFromJsonAsync<OwnerMappingResponse>())!.Mappings;
+    Check(editedMappings.Count == 2 && editedMappings.Any(m => m.PlatformUserEmail == "second@example.test" && m.CrmOwnerId == owners[1].Id
+        && m.MembershipId == SyntheticPlatform.Second && m.Role == "primary")
+        && !editedMappings.Any(m => m.PlatformUserEmail == "first@example.test" && m.CrmOwnerId == owners[2].Id),
+        "Edit atomically replaces the selected pair and preserves unrelated mappings.");
+    Check((await http.PutAsJsonAsync("/test/owner-mappings/", edit)).StatusCode == HttpStatusCode.BadRequest,
+        "Editing a removed original pair fails rather than silently adding another mapping.");
+    var raceOwner = new SalesOwner { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, DisplayName = "Concurrent mapping" };
+    db.Add(raceOwner); await db.SaveChangesAsync();
+    var races = await Task.WhenAll(
+        http.PutAsJsonAsync("/test/owner-mappings/", new SaveOwnerMappingRequest("first@example.test", raceOwner.Id)),
+        http.PutAsJsonAsync("/test/owner-mappings/", new SaveOwnerMappingRequest("second@example.test", raceOwner.Id)));
+    Check(races.Count(r => r.IsSuccessStatusCode) == 1 && races.Count(r => r.StatusCode == HttpStatusCode.BadRequest) == 1,
+        "Concurrent saves cannot create two mappings for the same CRM user.");
+    var raceMappings = (await races.Single(r => r.IsSuccessStatusCode).Content.ReadFromJsonAsync<OwnerMappingResponse>())!.Mappings;
+    Check(raceMappings.Count(m => m.CrmOwnerId == raceOwner.Id) == 1, "Exactly one mapping survives concurrent creation.");
+    Console.WriteLine("Owner mappings: multi-save, editing, failed-edit preservation, pair deletion, admin access and multi-owner worklist passed against PostgreSQL.");
+}
+
+static async Task CheckRuleOperationsAsync(SalesPlattformDbContext db, HttpClient http, McpClient admin, McpClient member)
+{
+    var before = await db.SalesRuleDefinitions.CountAsync();
+    var optionResult = await admin.CallToolAsync("sales_rule_options", new Dictionary<string, object?>());
+    Check(optionResult.IsError != true && JsonSerializer.Serialize(optionResult).Contains("pipeline"), "Rule fields and pipeline catalog are discoverable through MCP.");
+    Check(JsonSerializer.Serialize(optionResult).Contains("sourceDetails") && JsonSerializer.Serialize(optionResult).Contains("unsupported"),
+        "Rule options expose source meanings and unsupported features, not just field names.");
+    foreach (var mistake in new[] { "scope", "source", "field" })
+    {
+        var repaired = await InvokeChatHubAsync(http, "Regelkorrektur " + mistake);
+        Check(repaired.Result.GetProperty("changes").GetArrayLength() == 1
+            && repaired.Result.GetProperty("answer").GetString() == "Der geprüfte Regelentwurf ist zur Bestätigung bereit.",
+            "The agent can consume the catalog, receive a specific validation failure and prepare a corrected rule: " + mistake);
+        Check(await db.SalesRuleDefinitions.CountAsync() == before, "Correcting a tool call never silently saves or activates the rule.");
+    }
+    Check((await member.CallToolAsync("sales_rule_options", new Dictionary<string, object?>())).IsError == true, "Rule tools enforce tenant administration.");
+    Check(await db.SalesRuleDefinitions.CountAsync() == before, "Reading tool catalogs performs no default seeding or other write.");
+    var input = new TaskRuleInput("KI-Regel", 0, new("lead", "cold-call", "Kontakt anrufen", 50,
+        [[new("phone", "present", ""), new("lastContact", "missing", "")]]), "Kontakte ohne dokumentierten Erstkontakt.");
+    var args = new Dictionary<string, object?> { ["input"] = JsonSerializer.SerializeToElement(input) };
+    var preview = await admin.CallToolAsync("sales_preview_rule", args);
+    Check(preview.IsError != true && !JsonSerializer.Serialize(preview).Contains("previewToken"), "Unsaved rule preview succeeds without exposing activation proof.");
+    var draft = await admin.CallToolAsync("sales_prepare_rule", args);
+    Check(draft.IsError != true && draft.StructuredContent.HasValue, "MCP prepares a concrete rule proposal.");
+    var approval = draft.StructuredContent!.Value.GetProperty("approval").GetString();
+    Check(await db.SalesRuleDefinitions.CountAsync() == before, "Preview and preparation do not save a rule.");
+    Check((await member.CallToolAsync("sales_apply_change", new Dictionary<string, object?> { ["approval"] = approval })).IsError == true,
+        "Another user cannot confirm a rule proposal.");
+    var save = await admin.CallToolAsync("sales_apply_change", new Dictionary<string, object?> { ["approval"] = approval });
+    Check(save.IsError != true, "Confirmed rule proposal is saved.");
+    var rule = await db.SalesRuleDefinitions.AsNoTracking().SingleAsync(r => r.Name == input.Name);
+    Check(!rule.IsEnabled && rule.Description == input.Description, "Confirmed save keeps the rule inactive and preserves description.");
+    Check((await admin.CallToolAsync("sales_apply_change", new Dictionary<string, object?> { ["approval"] = approval })).IsError == true
+        && await db.SalesRuleDefinitions.CountAsync() == before + 1, "Replay cannot create a duplicate rule.");
+    var activate = await admin.CallToolAsync("sales_prepare_rule_activation", new Dictionary<string, object?> { ["ruleId"] = rule.Id });
+    Check(activate.IsError != true && !await db.SalesRuleDefinitions.AnyAsync(r => r.Id == rule.Id && r.IsEnabled), "Activation preparation is read only.");
+    var activationApproval = activate.StructuredContent!.Value.GetProperty("approval").GetString();
+    var edit = await admin.CallToolAsync("sales_prepare_rule", new Dictionary<string, object?> { ["ruleId"] = rule.Id,
+        ["input"] = JsonSerializer.SerializeToElement(input with { Version = rule.Version, Description = "Bearbeitet im Chat" }) });
+    var editApproval = edit.StructuredContent!.Value.GetProperty("approval").GetString();
+    Check((await admin.CallToolAsync("sales_apply_change", new Dictionary<string, object?> { ["approval"] = editApproval })).IsError != true,
+        "Existing rules can be edited through a confirmed proposal.");
+    Check((await admin.CallToolAsync("sales_apply_change", new Dictionary<string, object?> { ["approval"] = activationApproval })).IsError == true,
+        "Editing invalidates an already prepared activation proposal.");
+    activate = await admin.CallToolAsync("sales_prepare_rule_activation", new Dictionary<string, object?> { ["ruleId"] = rule.Id });
+    activationApproval = activate.StructuredContent!.Value.GetProperty("approval").GetString();
+    using var activated = await http.PostAsJsonAsync("/api/strategy/changes/apply", new { approval = activationApproval });
+    activated.EnsureSuccessStatusCode();
+    Check(await db.SalesRuleDefinitions.AnyAsync(r => r.Id == rule.Id && r.IsEnabled), "Separate confirmation activates the exact previewed rule.");
+    var staleEdit = await admin.CallToolAsync("sales_prepare_rule", new Dictionary<string, object?> { ["ruleId"] = rule.Id, ["input"] = JsonSerializer.SerializeToElement(input with { Version = rule.Version }) });
+    Check(staleEdit.IsError == true, "Stale rule versions cannot prepare an edit.");
+    var deactivate = await admin.CallToolAsync("sales_prepare_rule_deactivation", new Dictionary<string, object?> { ["ruleId"] = rule.Id });
+    var deactivationApproval = deactivate.StructuredContent!.Value.GetProperty("approval").GetString();
+    Check((await admin.CallToolAsync("sales_apply_change", new Dictionary<string, object?> { ["approval"] = deactivationApproval })).IsError != true,
+        "Deactivation uses the same confirmation contract.");
+    Check(!await db.SalesRuleDefinitions.AnyAsync(r => r.Id == rule.Id && r.IsEnabled), "Confirmed deactivation is effective.");
+    var chat = await InvokeChatHubAsync(http, "Regel im Chat");
+    var chatChange = chat.Result.GetProperty("changes").EnumerateArray().Single();
+    Check(chat.Progress.Any(p => p.GetProperty("text").GetString() == "Regelentwurf zur Bestätigung vorbereiten"), "Chat reports the rule tool it actually invokes.");
+    Check(await db.SalesRuleDefinitions.CountAsync() == before + 1, "Model-created rule remains a proposal until human confirmation.");
+    using var confirmedChat = await http.PostAsJsonAsync("/api/strategy/changes/apply", new { approval = chatChange.GetProperty("approval").GetString() });
+    confirmedChat.EnsureSuccessStatusCode();
+    Check(await db.SalesRuleDefinitions.AnyAsync(r => r.Name == "Regel aus Chat" && !r.IsEnabled), "SignalR model proposal can be confirmed as an inactive rule.");
+    Console.WriteLine("Rule AI: MCP catalog/read/preview, create/edit, separate activation/deactivation, replay and conflict protection, permissions and SignalR confirmation passed against PostgreSQL.");
 }
 
 sealed class SyntheticIdentity(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logs, UrlEncoder encoder)
@@ -363,6 +593,7 @@ sealed class SyntheticIdentity(IOptionsMonitor<AuthenticationSchemeOptions> opti
 
 sealed class SyntheticSettings : IApplicationSettingsStore
 {
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, JsonElement> ownerMappings = new();
     public bool Enabled { get; set; } = true;
     public string Provider { get; set; } = "openai-compatible";
     public string? Model { get; set; } = "synthetic-model";
@@ -379,13 +610,18 @@ sealed class SyntheticSettings : IApplicationSettingsStore
         };
         if (Model is not null) values["sales.ai.model"] = Model;
         if (OllamaModel is not null) values["sales.ai.ollamamodel"] = OllamaModel;
+        if (context.TenantId is Guid tenant && ownerMappings.TryGetValue(tenant, out var mappings)) values[OwnerMappingService.SettingKey] = mappings;
         return Task.FromResult<IReadOnlyCollection<ApplicationSettingValueRecord>>(values.Select(pair =>
             new ApplicationSettingValueRecord(pair.Key, "tenantApp", context.TenantId, null, JsonSerializer.SerializeToElement(pair.Value),
                 DateTimeOffset.UtcNow)).ToArray());
     }
 
     public Task SetAsync(ApplicationSettingsContext context, string key, string scope, JsonElement value, string? updatedBy, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException();
+    {
+        if (key != OwnerMappingService.SettingKey) throw new NotSupportedException();
+        ownerMappings[context.TenantId] = value.Clone();
+        return Task.CompletedTask;
+    }
 
     public Task DeleteAsync(ApplicationSettingsContext context, string key, string scope, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
@@ -421,10 +657,55 @@ sealed class SyntheticModel : IChatClient
 {
     public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
-        if (options?.MaxOutputTokens != 600 || options.Tools?.OfType<AIFunction>().Count() != 10
+        if (options?.MaxOutputTokens != 4096 || options.Tools?.OfType<AIFunction>().Count() != 17
             || options.Tools.OfType<AIFunction>().Any(f => f.Name == "sales_apply_change"))
             throw new InvalidOperationException("Agent tool bindings or output limit are incorrect.");
-        if (!messages.Any(m => m.Text == "Tagesprofil im Chat"))
+        var isRule = messages.Any(m => m.Text == "Regel im Chat");
+        var instructions = options.Instructions + "\n" + string.Join("\n", messages.Where(m => m.Role == ChatRole.System).Select(m => m.Text));
+        if (!instructions.Contains("FACHMODELL DER SALESPLATTFORM") || !instructions.Contains("Profilübernahme")
+            || !instructions.Contains("scope customer") || !instructions.Contains("Werkzeugergebnis ist eine"))
+            throw new InvalidOperationException("The model needs the full domain contract, lifecycle and tool-result semantics.");
+        if (!instructions.Contains("Eine Aufgabenregel enthält keine Zuweisung an Team oder Person")
+            || !instructions.Contains("keine Skala von 1 bis 5")
+            || !instructions.Contains("Ein Auftrag, eine Regel anzulegen"))
+            throw new InvalidOperationException("The model must receive the separation of rules and recipient planning, including the actual priority range.");
+        if (!instructions.Contains("Frage Benutzer nicht nach source, category, groups")
+            || !instructions.Contains("work-item ist niemals eine Kategorie"))
+            throw new InvalidOperationException("The model must translate business requirements without demanding technical rule fields.");
+        var ruleSchema = options.Tools.OfType<AIFunction>().Single(f => f.Name == "sales_prepare_rule").JsonSchema.GetRawText();
+        if (!ruleSchema.Contains("displayName") || !ruleSchema.Contains("scope") || !ruleSchema.Contains("entity") || ruleSchema.Contains("\"category\"") || ruleSchema.Contains("\"taskTitle\""))
+            throw new InvalidOperationException("The rule tool schema must distinguish the target, scope and related entity fields without obsolete categories.");
+        var repair = messages.LastOrDefault(m => m.Role == ChatRole.User && m.Text?.StartsWith("Regelkorrektur ") == true)?.Text;
+        if (repair is not null)
+        {
+            var last = messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().LastOrDefault();
+            ChatResponse Call(string id, string tool, Dictionary<string, object?> args) => new(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent(id, tool, args)]));
+            if (last is null) return Task.FromResult(Call("catalog", "sales_rule_options", []));
+            if (last.CallId == "corrected")
+            {
+                CheckApprovalHidden(JsonSerializer.SerializeToElement(last.Result));
+                return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "Der geprüfte Regelentwurf ist zur Bestätigung bereit.")));
+            }
+            var config = new TaskRuleConfiguration("lead", "follow-up", "Kontakt nachfassen", 50,
+                [[new("lastContact", "olderThan", "30"), new("phone", "present", "")]]);
+            if (last.CallId == "catalog")
+            {
+                if (!JsonSerializer.Serialize(last.Result).Contains("sourceDetails")) throw new InvalidOperationException("Missing source capabilities.");
+                config = repair.EndsWith("scope") ? config with { Scope = "unknown" }
+                    : repair.EndsWith("source") ? config with { Source = "contact" }
+                    : config with { Groups = [[new("lastContactDate", "olderThan", "30")]] };
+            }
+            else
+            {
+                var error = JsonSerializer.SerializeToElement(last.Result);
+                if (error.GetProperty("error").GetString() != "rule_validation"
+                    || !error.GetProperty("message").GetString()!.Contains(repair.EndsWith("scope") ? "scope" : repair.EndsWith("source") ? "source" : "lastContact"))
+                    throw new InvalidOperationException("A specific safe validation message must reach the model for correction.");
+            }
+            return Task.FromResult(Call(last.CallId == "catalog" ? "invalid" : "corrected", "sales_prepare_rule",
+                new() { ["input"] = JsonSerializer.SerializeToElement(new TaskRuleInput("Korrekturtest", 0, config, "Synthetischer Entwurf")) }));
+        }
+        if (!isRule && !messages.Any(m => m.Text == "Tagesprofil im Chat"))
             return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "Synthetische Antwort.")));
 
         var toolResult = messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().SingleOrDefault();
@@ -432,16 +713,19 @@ sealed class SyntheticModel : IChatClient
         {
             var serialized = JsonSerializer.SerializeToElement(toolResult.Result);
             CheckApprovalHidden(serialized);
-            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "Bitte bestätige das Tagesprofil.")));
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, isRule ? "Bitte bestätige den Regelentwurf." : "Bitte bestätige das Tagesprofil.")));
         }
         var args = new Dictionary<string, object?>
         {
             ["name"] = "Tagesprofil aus Chat",
-            ["goals"] = JsonSerializer.SerializeToElement(TaskGoalProfileService.Types.Select(t => new DailyTaskGoal(t.Key, 2))),
+            ["goals"] = JsonSerializer.SerializeToElement(TaskRuleDefaults.Definitions.Where(d => d.Configuration.Scope == "acquisition").Select(d => new DailyTaskGoal(d.Code, 2))),
             ["industries"] = JsonSerializer.SerializeToElement(Array.Empty<string>())
         };
+        if (isRule) args = new Dictionary<string, object?> { ["ruleId"] = null,
+            ["input"] = JsonSerializer.SerializeToElement(new TaskRuleInput("Regel aus Chat", 0,
+                new("lead", "cold-call", "Anrufen", 50, [[new("phone", "present", "")]]), "Synthetischer Chatentwurf")) };
         return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant,
-            [new FunctionCallContent("synthetic-change", "sales_prepare_daily_plan", args)])));
+            [new FunctionCallContent("synthetic-change", isRule ? "sales_prepare_rule" : "sales_prepare_daily_plan", args)])));
     }
 
     private static void CheckApprovalHidden(JsonElement result)
@@ -477,7 +761,7 @@ sealed class SyntheticModel : IChatClient
 
 sealed class SyntheticPlatform(string? connectionString) : HttpMessageHandler
 {
-    internal static readonly Guid TenantId = Guid.Parse("09851496-157a-4576-85d3-8487cbab367a");
+    internal static readonly Guid TenantId = Guid.NewGuid();
     internal static readonly Guid First = Guid.NewGuid();
     internal static readonly Guid Second = Guid.NewGuid();
 

@@ -1,5 +1,174 @@
 # Rollen, Ansichten und Berechtigungen
 
+## Konsolidierter Regel- und Zuordnungsstand (28.11.2026)
+
+Implementiert und lokal geprüft: Regeln besitzen `displayName`, Beschreibung und
+Definition; Regelcode ist die Kategorie und stabiler Filter unter „Meine Aufgaben“
+mit Anzahl. Zusätzliche Kategorie-/Titelwahl entfällt. Bestandskunden und Rest /
+Akquise sind separate Bereiche. Bestandskunde = Kunde mit mindestens einem nicht
+gelöschten `won`-Deal, auch bei weiteren offenen Deals. Dieser Filter gilt außerhalb
+aller ODER-Gruppen. Bestand wird unabhängig von Profilen erzeugt und explizit dem
+über CRM-Kundenbesitzer eindeutig gemappten Plattformmitglied zugewiesen; Akquise
+benutzt wirksame persönliche Ziele bzw. vorrangige aktive Zeitraumziele.
+
+Aufgabenziel `customer`, `deal`, `lead`, `work-item` ist unabhängig von Filterquelle
+`target`, `customer`, `deal`, `lead`. Verknüpfung über CustomerId; Bedingungen auf
+dieselbe Quelle in einer UND-Gruppe müssen denselben Datensatz erfüllen. Vorschau,
+Ausführung und KI-Werkzeuge nutzen dieselbe validierte Definition, kein freies SQL.
+Alte gespeicherte Definitionen werden unter Tenant-Lock mit ihren bisherigen
+Filtern in das neue Format überführt; Aktivstatus und individuelle Änderungen
+bleiben erhalten. Historische Mengen für Bestandskunden werden nicht angewandt.
+
+CRM-Mapping: Plattform links, CRM rechts, darunter Paartabelle; Neu/Bearbeiten/
+Löschen sowie beide Listen ohne Zuordnung. Eindeutige verifizierte Zuordnung ist
+der Aufgabenempfänger, keine zusätzliche Rollenbestätigung. Mehrere CRM-Benutzer
+je Plattformbenutzer sind erlaubt; ein CRM-Benutzer nur einmal, auch bei Rennen.
+Alte Konflikte werden angezeigt und bis zur Bereinigung nicht verteilt. Fehlende
+Mitgliedschaft wird beim Bearbeiten/Speichern gegen die Plattform verifiziert.
+Zuweisungen werden bei Änderungen und spätestens stündlich nachgeführt; abgeschlossene
+Aufgaben bleiben historisch. Bei Wechsel der Kundenklasse werden offene explizite
+Regelaufgaben des alten Bereichs aufgelöst. Schutz „ein Ziel pro Tag“ bleibt erhalten.
+
+Prüfungen: 107 PostgreSQL-Regel-/Zuweisungsprüfungen plus 1.152 Vergleiche der alten
+Standardbedingungen, 47 Profilprüfungen, HTTP-/MCP-/SignalR-/KI-Integration und
+Browserabläufe für Regeln, Ziele/Meine Aufgaben und Benutzerzuordnung bestanden.
+Backend-/Frontendbuild erfolgreich; bekannte Bundlegrößenwarnung. Neue Migration
+`SeparateTaskRuleScopes` zusammen mit `TrackAssignmentRule` und
+`ReconcileCustomerOwnership` ausrollen. Veröffentlichung und Live-Nachweis folgen
+in einem eigenen Eintrag; ältere „offen“-Abschnitte unten sind Historie.
+
+
+Aktuell verbindlich: pro CRM-Benutzer genau ein Plattform-Mapping, auch bei
+Vertretungsrollen. Die frühere Kombination aus primärem Mapping plus weiteren
+Vertretungen desselben CRM-Benutzers ist aufgehoben. Belegte CRM-Benutzer sind
+im Editor gesperrt; Wechsel erfolgen ausschließlich über Bearbeiten des
+Originalpaars. Alte Mehrfachzuordnungen werden markiert und müssen durch den
+Admin bereinigt werden. Konflikt-Mappings erweitern keine Arbeitslistenrechte.
+
+Aktueller Seitenaufbau: zwei nebeneinanderliegende Listen ohne Mapping
+(Plattform links, CRM rechts), darunter alle bestehenden Paare mit Bearbeiten,
+Löschen und Neuanlage. Bearbeiten wechselt Benutzer und Rolle über denselben
+Admin-Endpoint wie Neuanlage; PreviousPlatformUserEmail/PreviousCrmOwnerId
+identifizieren das zu ersetzende Paar. Fehlende/ungültige Ausgangspaare werden
+abgewiesen. Vorschläge stehen in der CRM-Auswahl im Dialog, kein separater
+Formularstapel. Bestehende Paare bleiben auch bei inaktivem Plattformbenutzer
+in der Tabelle bearbeitbar bzw. löschbar.
+
+Die eigenständige CRM-Benutzerzuordnungsseite liegt in der Hauptnavigation neben
+Teams. Plattformbenutzer werden aus der aktiven Tenant-Sales-Benutzerliste
+ausgewählt; der neue Listenendpoint prüft Adminrechte vor dem Verzeichniszugriff.
+Vorschläge bieten direkte Aktionen für Verantwortung/Vertretung und weiterhin
+eine Vorauswahl für mehrere CRM-Benutzer. Such-/Statusfilter und Zähler helfen
+beim Abarbeiten. Der bisherige generische AppSettings-Listeneditor entfällt.
+
+## Mehrere CRM-Besitzer je Plattformbenutzer (28.11.2026)
+
+Adminoberfläche bietet Mehrfachauswahl und „Zuordnungen hinzufügen“. Jede Zeile
+ist ein Paar aus Plattformbenutzer und CRM-Besitzer; Entfernen widerruft nur dieses
+Paar. Auch bereits zugeordnete Plattformbenutzer können weitere Vorschläge erhalten.
+Mehrdeutige Namens-/E-Mail-Treffer bleiben ausdrücklich als solche markiert.
+Der persönliche Arbeitslistenzugriff umfasst alle gültigen Besitzerzuordnungen,
+auch beim Zurückstellen einzelner Vorgänge. Inaktive/gelöschte Besitzer werden
+ausgeschlossen. „Meine Aufgaben“ zeigt gespeicherte eigene Zuweisungen sowie
+offene Bestandskundenaufgaben für ausdrücklich gemappte Vertretungen (mit Label).
+Die Aufgabe bleibt genau einer primär verantwortlichen Mitgliedschaft zugewiesen.
+Bei Besitzerwechsel gilt für Arbeitslistenzugriff und Zurückstellen der aktuelle
+CRM-Kundenbesitzer statt eines veralteten Besitzers am Vorgang.
+
+Nur Tenant-Admins dürfen Rollen bestätigen und Klärungsfälle unter
+`/api/sales-tasks/ownership/issues` lesen. Primäre Zuordnung ersetzt die bisherige
+Verantwortung durch eine Vertretung. Ohne primäre verifizierte Mitgliedschaft
+bleibt die Aufgabe ohne Empfänger. Manuelle Aufgabenverteilung darf die
+Bestandskunden-Zuständigkeit nicht übersteuern. Alt-Mappings erfordern Bestätigung.
+
+## Vorschläge zur CRM-Benutzerzuordnung (28.11.2026, lokal)
+
+Admin-Menü „CRM-Benutzerzuordnung“: Vorschläge zeigen CRM-Besitzer, passende
+Plattformbenutzer und Treffergrund. Mehrdeutige Treffer erfordern eine bewusste
+Auswahl; es erfolgt keine automatische Speicherung. Bereits gemappte Benutzer
+und CRM-Besitzer werden ausgelassen. Wenn das Plattformverzeichnis nicht geladen
+werden kann, bleibt die manuelle Eingabe verfügbar und ein Fehler wird angezeigt.
+Vorschlagsendpoint prüft zuerst Tenant-Adminrechte über OwnerMappingService,
+anschließend verwendet er das tenantgebundene SalesTeamDirectory. Kein Zugriff
+auf Benutzer anderer Mandanten und keine Namensheuristik bei Aufgabenzuweisungen.
+
+## Zugewiesene Regeln und Tagesmengen (28.11.2026, lokal)
+
+Profil- und Zieleeditoren zeigen den tenantgebundenen Regelkatalog mit Titeln,
+Beschreibungen und je einer Tagesmenge. Null schließt eine Regel von der
+automatischen Anwendung aus; inaktive Regeln werden übersprungen. Nur persönliche
+Mitarbeiterziele oder aktive Zeitraumziele lösen Anwendung aus. „Meine Aufgaben“
+zeigt aktive Regeln des wirksamen Plans sowie alle Regeln mit eigenen Aufgaben.
+Unzugewiesene globale Regeln erscheinen dort nicht allein wegen ihrer Aktivierung.
+Pflege bleibt Mandantenadministratoren vorbehalten; der lesende Regelkatalog
+für Ziele erfordert Sales-Zugriff und enthält keine vollständigen Definitionen.
+
+## Regel-Navigation der persönlichen Aufgaben (28.11.2026, lokal)
+
+`/api/sales-tasks/mine/overview` liefert persönliche Aufgaben und die Navigation
+zusammen. Die normale Sales-Berechtigung genügt; die Aufgaben bleiben auf die
+aktuelle Mitgliedschaft begrenzt. Die Regelprojektion enthält nur Code, Titel,
+Beschreibung und persönliche Anzahl, keine Filterdefinitionen oder fremden
+Aufgaben. Aufgaben derselben Kategorie können zu unterschiedlichen Regeln
+gehören. Umbenennungen verwenden den aktuellen Titel; inaktive Regeln mit
+Bestand und aktive Regeln ohne Bestand bleiben sichtbar. Fehlende Definitionen
+lassen bestehende Aufgaben nicht verschwinden. Die Tabelle behält den Typ als
+zusätzliche fachliche Information. Historische Kategorie-Navigation unten ist
+durch diese Regeltitel-Navigation abgelöst.
+
+## Regelaufbau mit dem KI-Agenten (28.11.2026, lokal)
+
+Bei aktiviertem Vertriebschat können Mandantenadministratoren Regeln in
+natürlicher Sprache beschreiben. Ein neuer Beispieltext weist auf Pipeline-
+Regeln hin. Der Agent kann Optionen nachschlagen und Treffer prüfen; fachliche
+Mehrdeutigkeiten werden geklärt. Speichern, Aktivieren und Deaktivieren werden
+jeweils als konkrete Änderung zur bestehenden Benutzerbestätigung angeboten.
+Für normale Sales-Benutzer bleiben diese Adminwerkzeuge serverseitig gesperrt.
+Eine Modellantwort allein speichert oder aktiviert keine Regel.
+
+## Standardregeln im Editor (28.11.2026, lokal)
+
+Die vier Kategorie-Defaults erscheinen als „Standardregel“ mit fachlicher
+Beschreibung und aufklappbarer gespeicherter JSON-Definition. Titel,
+Beschreibung und Filter sind bearbeitbar; Speichern deaktiviert bis zur
+erneuten Vorschau/Aktivierung. Die Quelle „Bestehende Arbeitsvorgänge“ bietet
+zusätzliche Filter für Vorgangstyp, Quellregel, Zieltyp, Vorgänger,
+Folgeschritte und Freigabe. Ihre Vorschau nennt Zuordnungskandidaten und
+behauptet keine Erzeugung neuer Aufgaben. Die Erstbefüllung erhält bereits
+bestehende Einstellungen und wird nur im autorisierten Mandanten ausgeführt.
+
+## Aufgabenregeln (28.11.2026, lokal)
+
+Navigation und Seite sind für Mandantenadministratoren vorgesehen. Sämtliche
+API-Aufrufe einschließlich Katalog und Vorschau prüfen serverseitig die
+aktuelle Mandantenadministration über den bestehenden Plattform-Endpunkt.
+Ein Sales-Manager-Rollenclaim allein reicht nicht. Die Vorschau ist lesend;
+Aktivieren verlangt zusätzlich einen gültigen, zehn Minuten lang nutzbaren
+Nachweis für genau Regelversion, Konfiguration, Benutzer und Mandant.
+Neue/überarbeitete Regeln bleiben bis zur separaten Aktivierung inaktiv.
+Der Editor zeigt Pipeline und Stufe der Beispiele sowie die erfüllten
+Bedingungsgruppen. Die mobile Ansicht stapelt die Eingaben.
+
+## Erklärungen der Aufgabenkategorien (28.11.2026, lokal)
+
+Unter der Profilübersicht erläutert ein für alle Leser sichtbarer Bereich die
+vier Kategorien fachlich und mit aufklappbaren technischen Bedingungen.
+Erklärt werden auch Tagesmengen, Branchenfilter, Planvorrang, Verfügbarkeit,
+Priorisierung und die Abweichung zwischen Tagesziel und sichtbarem Bestand.
+„Meine Aufgaben“ zeigt dieselbe Kategorieerklärung zum ausgewählten Filter.
+Die Beschreibungen entsprechen der Kandidatenauswahl in
+`SalesTaskPlanningService.CandidatesAsync`; keine Änderung der Geschäftsregeln.
+
+## Kategorien in Meine Aufgaben (28.11.2026, lokal)
+
+Links innerhalb der Aufgabenansicht stehen „Alle Aufgaben“ und die Typen des
+Zielprofilkatalogs als Filter mit Anzahl in Klammern. Die Auswahl filtert die
+persönliche Liste und wird hervorgehoben; Kategorien ohne Aufgaben zeigen null
+und einen Leerzustand. Gezählt werden offene und heute in Zoho erledigte
+Aufgaben aus derselben API-Antwort. Aktualisieren, Fensterfokus und das bestehende
+Minutenintervall aktualisieren Liste und Zähler gemeinsam. Auf schmalen Geräten
+stehen die Filter über der Liste. Keine API- oder Berechtigungsänderung.
+
 ## Vertriebschat (27.11.2026, lokal)
 
 Der aktivierte Vertriebsassistent ist auf den Sales-Seiten über den Tab

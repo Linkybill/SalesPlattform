@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useApplicationContext } from '@hammer2fall/identity-platform-react'
-import type { TaskType } from './TaskGoalProfilesPage'
 import './teams.css'
+import './mySalesTasks.css'
 
 type Task = {
+  ruleCode: string
+  isRepresentation?: boolean
   id: string
   taskType: string
   title: string
@@ -14,13 +16,15 @@ type Task = {
   crmStatus: string | null
   crmCompletedAt: string | null
 }
+type Rule = { code: string; title: string; description: string | null; count: number }
 
 export function MySalesTasksPage() {
   const { authorizedFetch, activeTenantId, user } = useApplicationContext()
   const [tasks, setTasks] = useState<Task[] | null>(null)
-  const [types, setTypes] = useState<TaskType[]>([])
+  const [rules, setRules] = useState<Rule[]>([])
   const [error, setError] = useState(false)
   const [refresh, setRefresh] = useState(0)
+  const [selectedRule, setSelectedRule] = useState<string | null>(null)
 
   useEffect(() => {
     if (!activeTenantId || !user) return
@@ -41,19 +45,23 @@ export function MySalesTasksPage() {
     setError(false)
     void (async () => {
       try {
-        const [tasksResponse, typesResponse] = await Promise.all([
-          authorizedFetch('/api/sales-tasks/mine', { signal: controller.signal }),
-          authorizedFetch('/api/task-goal-profiles/types', { signal: controller.signal }),
-        ])
-        if (!tasksResponse.ok || !typesResponse.ok) throw new Error()
-        const [loaded, catalog] = await Promise.all([tasksResponse.json(), typesResponse.json()]) as [Task[], TaskType[]]
-        if (!controller.signal.aborted) { setTasks(loaded); setTypes(catalog) }
+        const tasksResponse = await authorizedFetch('/api/sales-tasks/mine/overview', { signal: controller.signal })
+        if (!tasksResponse.ok) throw new Error()
+        const loaded = await tasksResponse.json() as { tasks: Task[]; rules: Rule[] }
+        if (!controller.signal.aborted) {
+          setTasks(loaded.tasks); setRules(loaded.rules)
+          setSelectedRule(current => loaded.rules.some(rule => rule.code === current) ? current : null)
+        }
       } catch {
         if (!controller.signal.aborted) setError(true)
       }
     })()
     return () => controller.abort()
   }, [activeTenantId, user, authorizedFetch, refresh])
+
+  const visibleTasks = tasks?.filter(task => selectedRule === null || task.ruleCode === selectedRule) ?? []
+  const selected = rules.find(rule => rule.code === selectedRule)
+  const selectedName = selected?.title ?? 'Alle Aufgaben'
 
   return <main className="sales-page teams-page">
     <section className="sales-panel">
@@ -64,12 +72,27 @@ export function MySalesTasksPage() {
       {!activeTenantId || !user ? <p>Bitte anmelden und einen Mandanten auswählen.</p>
         : error ? <p className="teams-error" role="alert">Deine Aufgaben konnten nicht geladen werden.</p>
         : tasks === null ? <p role="status">Aufgaben werden geladen …</p>
-        : tasks.length === 0 ? <p>Keine offenen oder heute in Zoho erledigten Aufgaben.</p>
-        : <div className="teams-table-scroll"><table className="teams-table">
-          <thead><tr><th>Aufgabe</th><th>Aufgabentyp</th><th>Branche</th><th>Zugewiesen am</th><th>Zoho-Status</th><th>Aktion</th></tr></thead>
-          <tbody>{tasks.map(task => <tr key={task.id}>
-            <th scope="row">{task.title}</th>
-            <td>{types.find(type => type.key === task.taskType)?.name ?? task.taskType}</td>
+        : <div className="my-tasks-browser">
+          <nav className="my-tasks-navigation" aria-label="Aufgaben nach Regel">
+            <button type="button" aria-current={selectedRule === null ? 'true' : undefined}
+              onClick={() => setSelectedRule(null)}>Alle Aufgaben ({tasks.length})</button>
+            {rules.map(rule => <button key={rule.code} type="button"
+              aria-current={selectedRule === rule.code ? 'true' : undefined}
+              onClick={() => setSelectedRule(rule.code)}>
+              {rule.title} ({rule.count})
+            </button>)}
+          </nav>
+          <section className="my-tasks-results" aria-labelledby="my-tasks-category">
+            <h2 id="my-tasks-category">{selectedName}</h2>
+            {selected?.description && <p>{selected.description}</p>}
+            <p role="status">{visibleTasks.length} {visibleTasks.length === 1 ? 'Aufgabe' : 'Aufgaben'}</p>
+            {visibleTasks.length === 0
+              ? <p>{selectedRule === null ? 'Keine offenen oder heute in Zoho erledigten Aufgaben.' : 'Keine Aufgaben für diese Regel.'}</p>
+              : <div className="teams-table-scroll"><table className="teams-table">
+          <thead><tr><th>Aufgabe</th><th>Regel</th><th>Branche</th><th>Zugewiesen am</th><th>Zoho-Status</th><th>Aktion</th></tr></thead>
+          <tbody>{visibleTasks.map(task => <tr key={task.id}>
+            <th scope="row">{task.title}{task.isRepresentation && <small> · Vertretung</small>}</th>
+            <td>{rules.find(rule => rule.code === task.ruleCode)?.title ?? 'Meine alten Aufgaben'}</td>
             <td>{task.industry || '–'}</td>
             <td><time dateTime={task.assignedOn}>{task.assignedOn.split('-').reverse().join('.')}</time></td>
             <td>{task.crmCompletedAt ? 'Erledigt' : task.crmStatus || '–'}</td>
@@ -78,6 +101,8 @@ export function MySalesTasksPage() {
                 : '–'}</td>
           </tr>)}</tbody>
         </table></div>}
+          </section>
+        </div>}
     </section>
   </main>
 }

@@ -52,7 +52,7 @@ export function SalesTaskPlansPanel({ profiles, types, industries }: { profiles:
       periodId: period?.id, revision: period?.revision,
       memberId, name: current?.name ?? (memberId ? 'Persönliche Ziele' : ''),
       start: period?.startsOn ?? today, end: period?.endsOn ?? today, industries: current?.configuration.industries ?? [],
-      goals: current?.configuration.goals ?? types.map(type => ({ taskType: type.key, dailyTarget: 0 })),
+      goals: current?.configuration.goals.filter(g => types.some(t => t.key === g.taskType)) ?? types.map(type => ({ taskType: type.key, dailyTarget: 0 })),
     })
     setChosenProfile('')
     setError('')
@@ -110,7 +110,7 @@ export function SalesTaskPlansPanel({ profiles, types, industries }: { profiles:
   }
 
   const goalSummary = (plan?: Plan) => plan ? <>
-    <ul>{types.map(type => <li key={type.key}>{type.name}: {plan.configuration.goals.find(g => g.taskType === type.key)?.dailyTarget ?? 0} / Tag</li>)}</ul>
+    <ul>{plan.configuration.goals.filter(g => g.dailyTarget > 0 && types.some(t => t.key === g.taskType)).map(goal => <li key={goal.taskType}>{types.find(t => t.key === goal.taskType)?.name ?? goal.taskType}: {goal.dailyTarget} / Tag</li>)}</ul>
     <p>Branchen: {plan.configuration.industries.join(', ') || 'Alle'}</p>
   </> : 'Noch keine Ziele festgelegt'
 
@@ -129,6 +129,7 @@ export function SalesTaskPlansPanel({ profiles, types, industries }: { profiles:
         <button type="button" className="primary-button" disabled={!!draft || saving} onClick={() => edit('')}>Zeitraumziel anlegen</button>
       </div>
       <p>Diese Tagesmengen gelten im gewählten Zeitraum für alle zum Zeitpunkt der Erfassung berechtigten Sales-Benutzer. Für ein einzelnes Tagesziel wähle dasselbe Start- und Enddatum.</p>
+      <p>Im aktiven Zeitraum ersetzen diese Regeln die persönlichen Ziele der erfassten Mitarbeiter. Danach gelten wieder deren persönliche Ziele. Eine Regel selbst enthält keinen Zeitplan.</p>
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert" className="teams-error">{error}</p>}
       {draft && <form className="goal-plan-fields" onSubmit={event => void save(event)}>
@@ -162,7 +163,7 @@ export function SalesTaskPlansPanel({ profiles, types, industries }: { profiles:
               <label htmlFor={`plan-goal-${type.key}`}>{type.name} pro Tag</label>
               <input id={`plan-goal-${type.key}`} type="number" min={0} max={10000} step={1} required
                 value={Number.isNaN(goal?.dailyTarget) ? '' : goal?.dailyTarget ?? 0} onChange={event => setDraft({ ...draft,
-                  goals: draft.goals.map(item => item.taskType === type.key ? { ...item, dailyTarget: event.target.valueAsNumber } : item) })} />
+                  goals: [...draft.goals.filter(item => item.taskType !== type.key), { taskType: type.key, dailyTarget: event.target.valueAsNumber }] })} />
             </div>
           })}
         </fieldset>

@@ -1,0 +1,10 @@
+.task-category-help-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.task-category-help-grid article { padding: 16px; border: 1px solid var(--ip-border, #8094ad); border-radius: 8px; }
+.task-category-help-grid h3 { margin-top: 0; }
+.task-category-help p, .task-category-description p { line-height: 1.6; }
+.task-category-help summary, .task-category-description summary { cursor: pointer; font-weight: 600; }
+.task-category-help summary:focus-visible, .task-category-description summary:focus-visible {
+  outline: 2px solid var(--ip-accent, #0075a3); outline-offset: 3px;
+}
+.task-category-description { margin-bottom: 16px; }
+@media (max-width: 760px) { .task-category-help-grid { grid-template-columns: minmax(0, 1fr); } }

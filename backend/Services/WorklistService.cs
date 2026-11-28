@@ -126,12 +126,16 @@ public sealed class WorklistService(
                 await RefreshAsync(user, cancellationToken);
 
             var teamView = IsSalesManager(user);
-            var ownerId = teamView ? null : await ResolveOwnerIdAsync(user, cancellationToken);
-            var ownerMatched = teamView || ownerId.HasValue;
+            var ownerIds = teamView ? [] : await ResolveOwnerIdsAsync(user, cancellationToken);
+            var ownerMatched = teamView || ownerIds.Length > 0;
             var query = OpenItemsQuery();
             if (!teamView)
             {
-                query = query.Where(item => item.OwnerId == null || item.OwnerId == ownerId || personalAssignmentIds.Contains(item.Id));
+                query = query.Where(item => db.SalesTaskAssignments.Any(a => a.WorkItemId == item.Id && a.CustomerId != null)
+                    ? db.SalesTaskAssignments.Any(a => a.WorkItemId == item.Id && a.CustomerId != null && a.AssignmentIssue == null
+                        && db.SalesCustomers.Any(c => c.Id == a.CustomerId && c.IsActive && c.SourceDeletedAt == null
+                            && c.OwnerId != null && ownerIds.Contains(c.OwnerId.Value)))
+                    : item.OwnerId == null || ownerIds.Contains(item.OwnerId.Value) || personalAssignmentIds.Contains(item.Id));
             }
 
             var items = await query
@@ -1722,8 +1726,8 @@ public sealed class WorklistService(
         return scope;
     }
 
-    private async Task<Guid?> ResolveOwnerIdAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
-        => await ownerMappings.ResolveOwnerIdAsync(user, db, cancellationToken);
+    private async Task<Guid[]> ResolveOwnerIdsAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
+        => await ownerMappings.ResolveOwnerIdsAsync(user, db, cancellationToken);
 
     private async Task<bool> CanAccessAsync(
         SalesWorkItem item,
@@ -1733,8 +1737,13 @@ public sealed class WorklistService(
         if (IsSalesManager(user))
             return true;
 
-        var ownerId = await ResolveOwnerIdAsync(user, cancellationToken);
-        return !item.OwnerId.HasValue || (ownerId.HasValue && item.OwnerId == ownerId);
+        var ownerIds = await ResolveOwnerIdsAsync(user, cancellationToken);
+        var care = await db.SalesTaskAssignments.AsNoTracking()
+            .SingleOrDefaultAsync(a => a.WorkItemId == item.Id && a.CustomerId != null, cancellationToken);
+        if (care is not null)
+            return care.AssignmentIssue == null && await db.SalesCustomers.AnyAsync(c => c.Id == care.CustomerId
+                && c.IsActive && c.SourceDeletedAt == null && c.OwnerId != null && ownerIds.Contains(c.OwnerId.Value), cancellationToken);
+        return !item.OwnerId.HasValue || ownerIds.Contains(item.OwnerId.Value);
     }
 
     private static bool IsSalesManager(ClaimsPrincipal user)
@@ -1894,10 +1903,11 @@ public sealed class WorklistService(
     {
         var definitions = await db.SalesRuleDefinitions
             .AsNoTracking()
-            .Where(rule => RuleCodes.Contains(rule.Code))
+            .Where(rule => RuleCodes.Contains(rule.Code) || rule.AutomationMode == TaskRuleEngine.Mode)
             .ToDictionaryAsync(rule => rule.Code, StringComparer.OrdinalIgnoreCase, cancellationToken);
 
-        return RuleCodes
+        return RuleCodes.Concat(definitions.Values.Where(r => r.AutomationMode == TaskRuleEngine.Mode
+            && TaskRuleEngine.Read(r).Source != "work-item").OrderBy(r => r.Name).Select(r => r.Code))
             .Select(code =>
             {
                 var seed = DefaultRules.FirstOrDefault(rule => rule.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
@@ -2370,6 +2380,10 @@ public sealed class WorklistService(
     private static readonly IReadOnlyDictionary<string, string> WorkItemTypeNames = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["contract-renewal-critical"] = "Vertrag läuft bald aus",
+        ["custom-task:cold-call"] = "Kaltakquise-Anruf (eigene Regel)",
+        ["custom-task:lead-reactivation-call"] = "Lead-Reaktivierungsanruf (eigene Regel)",
+        ["custom-task:renewal-conversation"] = "Verlängerungsgespräch (eigene Regel)",
+        ["custom-task:follow-up"] = "Wiedervorlage (eigene Regel)",
         ["lead-first-response"] = "Neuer Lead ohne Erstreaktion",
         ["call-follow-up"] = "Anruf-Folgeaktion",
         ["call-email-follow-up"] = "E-Mail nach fünf Anrufversuchen",

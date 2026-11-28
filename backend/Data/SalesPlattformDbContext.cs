@@ -51,6 +51,7 @@ public sealed class SalesPlattformDbContext(DbContextOptions<SalesPlattformDbCon
     public DbSet<TaskGoalProfileItem> TaskGoalProfileItems => Set<TaskGoalProfileItem>();
     public DbSet<SalesTaskGoalPlan> SalesTaskGoalPlans => Set<SalesTaskGoalPlan>();
     public DbSet<SalesTaskAssignment> SalesTaskAssignments => Set<SalesTaskAssignment>();
+    public DbSet<SalesOwnershipReconciliation> SalesOwnershipReconciliations => Set<SalesOwnershipReconciliation>();
     public DbSet<SalesTeamUserMember> SalesTeamUserMembers => Set<SalesTeamUserMember>();
     public DbSet<SalesTeamMember> SalesTeamMembers => Set<SalesTeamMember>();
     public DbSet<SalesCustomer> SalesCustomers => Set<SalesCustomer>();
@@ -367,6 +368,11 @@ public sealed class SalesPlattformDbContext(DbContextOptions<SalesPlattformDbCon
         plan.HasIndex(p => new { p.TenantId, p.StartsOn, p.EndsOn });
         var assignment = Table<SalesTaskAssignment>(modelBuilder, "sales_task_assignments");
         assignment.Property(p => p.CrmCompletedAt).IsConcurrencyToken();
+        assignment.Property(p => p.RuleCode).HasMaxLength(50);
+        assignment.Property(p => p.AssignmentIssue).HasMaxLength(200);
+        assignment.HasIndex(p => new { p.TenantId, p.CustomerId });
+        Table<SalesOwnershipReconciliation>(modelBuilder, "sales_ownership_reconciliation")
+            .HasIndex(p => p.TenantId).IsUnique();
         assignment.HasIndex(p => new { p.TenantId, p.WorkItemId }).IsUnique();
         assignment.HasIndex(p => new { p.TenantId, p.AssignedOn, p.TargetType, p.TargetId }).IsUnique();
         assignment.HasIndex(p => new { p.TenantId, p.MembershipId, p.AssignedOn });

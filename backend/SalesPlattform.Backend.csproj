@@ -30,6 +30,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="SalesStrategy.Checks" />
+    <InternalsVisibleTo Include="TaskRules" />
   </ItemGroup>
 
 </Project>

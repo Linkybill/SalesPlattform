@@ -11,9 +11,23 @@ const context = {
   activeTenant: { isTenantAdmin: !window.location.search.includes('readonly') },
   authorizedFetch: async (url: string, init?: RequestInit) => {
     if (url.endsWith('/types')) return Response.json(types)
+    if (url.endsWith('/rules')) return Response.json([...types.map((type, index) => ({ ...type,
+      key: ['DEFAULT-COLD-CALL', 'DEFAULT-REACTIVATION', 'DEFAULT-RENEWAL', 'DEFAULT-FOLLOW-UP'][index],
+      description: 'Auswahl vorhandener Aufgaben nach gespeicherter Regel.' })),
+      { key: 'USR-retail', name: 'Kaltkontakte Handel', description: 'Eigene Regel für Handelskontakte.' }])
     if (window.location.search.includes('load-error')) return new Response('', { status: 503 })
     if (url.endsWith('/industries')) return Response.json(['Baugewerbe', 'Handel'])
     if (url.endsWith('/plans')) return Response.json({ employees: [{ id: 'employee', email: 'employee@example.test' }], plans })
+    if (url.endsWith('/mine/overview')) return Response.json({ tasks: [
+      { id: 'assignment', ruleCode: 'rule-a', taskType: 'cold-call', title: 'Testlead', industry: 'Baugewerbe', assignedOn: '2026-11-26',
+        crmUrl: 'https://crm.example.test/lead/1', crmTaskUrl: 'https://crm.example.test/tasks/2', crmStatus: 'Completed', crmCompletedAt: '2026-11-26T12:00:00Z' },
+      { id: 'assignment-2', ruleCode: 'rule-b', taskType: 'cold-call', title: 'Weiterer Lead', industry: 'Handel', assignedOn: '2026-11-26',
+        crmUrl: null, crmTaskUrl: null, crmStatus: null, crmCompletedAt: null },
+    ], rules: [
+      { code: 'rule-a', title: 'Kaltkontakte Bau', description: 'Bauunternehmen telefonisch kontaktieren.', count: 1 },
+      { code: 'rule-b', title: 'Kaltkontakte Handel', description: 'Handelsunternehmen kontaktieren.', count: 1 },
+      { code: 'rule-empty', title: 'Weitere Kampagne', description: '', count: 0 },
+    ] })
     if (url.endsWith('/mine')) return Response.json([{ id: 'assignment', taskType: 'cold-call', title: 'Testlead',
       industry: 'Baugewerbe', assignedOn: '2026-11-26', crmUrl: 'https://crm.example.test/lead/1',
       crmTaskUrl: 'https://crm.example.test/tasks/2', crmStatus: 'Completed', crmCompletedAt: '2026-11-26T12:00:00Z' }])

@@ -21,6 +21,12 @@ using SalesPlattform.Backend.Strategy;
 var builder = WebApplication.CreateBuilder(args);
 builder.Services
     .AddApplicationJobs<SalesPlattformDbContext>(builder.Configuration)
+    .AddJob<CustomerOwnershipJob>(new PlatformJobDefinition(
+        Key: CustomerOwnershipService.JobKey,
+        Name: "Bestandskunden-Zuständigkeiten abgleichen",
+        Description: "Verarbeitet Besitzer- und Mappingänderungen; vollständiger Sicherheitsabgleich mindestens stündlich.",
+        ScheduleMode: PlatformJobScheduleMode.Fixed,
+        DefaultCronExpression: "* * * * *", AllowManualStart: true, ComponentKey: "backend"))
     .AddJob<DistributeSalesTasksJob>(new PlatformJobDefinition(
         Key: "sales-task-distribution",
         Name: "Vertriebsaufgaben verteilen",
@@ -108,6 +114,7 @@ builder.Services.AddApplicationSettings<SalesPlattformDbContext>(builder.Configu
 builder.Services.AddScoped<TenantAdminAccessService>();
 builder.Services.AddScoped<HelloWorldService>();
 builder.Services.AddScoped<OwnerMappingService>();
+builder.Services.AddScoped<CustomerOwnershipService>();
 builder.Services.AddScoped<SalesApplicationSettingsService>();
 builder.Services.AddScoped<WorklistService>();
 builder.Services.AddScoped<SalesMailSettingsService>();
@@ -129,6 +136,8 @@ builder.Services.AddScoped<SalesDashboardLayoutService>();
 builder.Services.AddScoped<SalesTeamDirectory>();
 builder.Services.AddScoped<SalesTeamService>();
 builder.Services.AddScoped<TaskGoalProfileService>();
+builder.Services.AddDataProtection();
+builder.Services.AddScoped<TaskRuleService>();
 builder.Services.AddScoped<SalesTaskPlanningService>();
 builder.Services.AddSalesStrategy();
 builder.Services.AddScoped<SalesReportService>();
@@ -184,6 +193,7 @@ app.MapCrmApiUsageEndpoints();
 app.MapAnnualTargetEndpoints();
 app.MapSalesTeamEndpoints();
 app.MapTaskGoalProfileEndpoints();
+app.MapTaskRuleEndpoints();
 app.MapSalesTaskPlanningEndpoints();
 app.MapSalesStrategy();
 
@@ -270,6 +280,32 @@ app.MapGet("/api/owner-mappings", async (
     }
 }).RequireAuthorization("sales-access");
 
+app.MapGet("/api/owner-mappings/suggestions", async (ClaimsPrincipal user, OwnerMappingService mappings,
+    SalesTeamDirectory directory, CancellationToken ct) =>
+{
+    try
+    {
+        var current = await mappings.GetAsync(user, ct);
+        return Results.Ok(OwnerMappingSuggestions.Build(current, await directory.GetAsync(user, ct)));
+    }
+    catch (UnauthorizedAccessException) { return Results.Forbid(); }
+    catch (TeamDirectoryUnavailableException)
+    { return Results.Json(new { message = "Plattformbenutzer konnten nicht geladen werden. Bitte erneut versuchen." }, statusCode: 503); }
+}).RequireAuthorization("sales-access");
+
+app.MapGet("/api/owner-mappings/users", async (ClaimsPrincipal user, TenantAdminAccessService access,
+    SalesTeamDirectory directory, CancellationToken ct) =>
+{
+    try
+    {
+        if (!await access.IsCurrentTenantAdminAsync(user, ct)) return Results.Forbid();
+        return Results.Ok(await directory.GetAsync(user, ct));
+    }
+    catch (UnauthorizedAccessException) { return Results.Forbid(); }
+    catch (TeamDirectoryUnavailableException)
+    { return Results.Json(new { message = "Plattformbenutzer konnten nicht geladen werden." }, statusCode: 503); }
+}).RequireAuthorization("sales-access");
+
 app.MapPut("/api/owner-mappings", async (
     SaveOwnerMappingRequest request,
     ClaimsPrincipal user,
@@ -288,17 +324,20 @@ app.MapPut("/api/owner-mappings", async (
     {
         return Results.BadRequest(new { message = exception.Message });
     }
+    catch (TeamDirectoryUnavailableException)
+    { return Results.Json(new { message = "Benutzerverzeichnis derzeit nicht erreichbar. Zuordnung wurde nicht gespeichert." }, statusCode: 503); }
 }).RequireAuthorization("sales-access");
 
 app.MapDelete("/api/owner-mappings/{platformUserEmail}", async (
     string platformUserEmail,
+    Guid? crmOwnerId,
     ClaimsPrincipal user,
     OwnerMappingService ownerMappings,
     CancellationToken cancellationToken) =>
 {
     try
     {
-        return Results.Ok(await ownerMappings.DeleteAsync(platformUserEmail, user, cancellationToken));
+        return Results.Ok(await ownerMappings.DeleteAsync(platformUserEmail, user, cancellationToken, crmOwnerId));
     }
     catch (UnauthorizedAccessException)
     {

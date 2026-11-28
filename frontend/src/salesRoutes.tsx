@@ -35,11 +35,27 @@ export const salesRoutes: readonly UserAuthorisationRoute[] = [
     visibleForRoles: ['sales-user', 'sales-manager', 'sales-management', 'sales-backoffice'],
   },
   {
+    id: 'owner-mappings',
+    route: `${applicationRouteBase === '/' ? '' : applicationRouteBase}/owner-mappings`,
+    title: 'CRM-Benutzerzuordnung',
+    icon: <TeamsIcon />,
+    visibleForRoles: ['sales-user', 'sales-manager', 'sales-management', 'sales-backoffice'],
+    tenantAdminOnly: true,
+  },
+  {
     id: 'task-goal-profiles',
     route: `${applicationRouteBase === '/' ? '' : applicationRouteBase}/task-goal-profiles`,
     title: 'Zielprofile',
     icon: <WorklistIcon />,
     visibleForRoles: ['sales-user', 'sales-manager', 'sales-management', 'sales-backoffice'],
+  },
+  {
+    id: 'task-rules',
+    route: `${applicationRouteBase === '/' ? '' : applicationRouteBase}/task-rules`,
+    title: 'Aufgabenregeln',
+    icon: <WorklistIcon />,
+    visibleForRoles: ['sales-user', 'sales-manager', 'sales-management', 'sales-backoffice'],
+    tenantAdminOnly: true,
   },
   {
     id: 'import',
@@ -66,7 +82,7 @@ export const salesRoutes: readonly UserAuthorisationRoute[] = [
   },
 ]
 
-export type SalesRouteId = 'my-tasks' | 'dashboard' | 'worklist' | 'import' | 'usage' | 'dashboard-layout' | 'teams' | 'task-goal-profiles' | 'strategy'
+export type SalesRouteId = 'my-tasks' | 'dashboard' | 'worklist' | 'import' | 'usage' | 'dashboard-layout' | 'teams' | 'task-goal-profiles' | 'task-rules' | 'strategy' | 'owner-mappings'
 
 // Keep the default a sibling path so the shell highlights only one entry.
 export function canonicalSalesEntryPath(pathname: string): string {
@@ -79,6 +95,10 @@ export function resolveSalesRoute(pathname: string): SalesRouteId {
   if (!importRoute) return 'my-tasks'
 
   const currentPath = normalizePathname(pathname)
+  const ownerPath = normalizePathname(salesRoutes.find(route => route.id === 'owner-mappings')!.route)
+  if (currentPath === ownerPath || currentPath.startsWith(`${ownerPath}/`)) return 'owner-mappings'
+  const rulesPath = normalizePathname(salesRoutes.find(route => route.id === 'task-rules')!.route)
+  if (currentPath === rulesPath || currentPath.startsWith(`${rulesPath}/`)) return 'task-rules'
   const strategyPath = normalizePathname(strategyRoute)
   if (currentPath === strategyPath) return 'strategy'
   const worklistPath = normalizePathname(salesRoutes.find(route => route.id === 'worklist')!.route)

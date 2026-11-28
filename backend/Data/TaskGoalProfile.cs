@@ -23,7 +23,12 @@ public sealed class SalesTaskGoalPlan : SalesEntity
 
 public sealed class SalesTaskAssignment : SalesEntity
 {
-    public Guid MembershipId { get; set; }
+    public string? RuleScope { get; set; }
+    public Guid? CustomerId { get; set; }
+    public Guid? AssignmentOwnerId { get; set; }
+    public string? AssignmentIssue { get; set; }
+    public string? RuleCode { get; set; }
+    public Guid? MembershipId { get; set; }
     public Guid PlanId { get; set; }
     public Guid WorkItemId { get; set; }
     public required string TargetType { get; set; }
@@ -33,6 +38,13 @@ public sealed class SalesTaskAssignment : SalesEntity
     public string? Industry { get; set; }
     public DateOnly AssignedOn { get; set; }
     public DateTimeOffset? CrmCompletedAt { get; set; }
+}
+
+public sealed class SalesOwnershipReconciliation : SalesEntity
+{
+    public Guid Revision { get; set; }
+    public Guid? CompletedRevision { get; set; }
+    public DateTimeOffset? CheckedAt { get; set; }
 }
 
 public sealed class TaskGoalProfileItem : SalesEntity

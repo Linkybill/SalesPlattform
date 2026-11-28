@@ -1,5 +1,195 @@
 # Integrationsarchitektur
 
+## Bestandskunden-Zuständigkeitsabgleich
+
+Migration `ReconcileCustomerOwnership` ergänzt `CustomerId`, `AssignmentOwnerId`,
+`AssignmentIssue` an Zuweisungen und macht `MembershipId` nullable. Ein Vorgang
+bleibt eindeutig; fehlendes Mapping erzeugt keinen Ersatzempfänger. Primäre
+Mappings enthalten die beim Speichern gegen das aktive Tenant-Sales-Verzeichnis
+verifizierte `MembershipId` und `role=primary`; weitere Mappings haben
+`role=representative`. Rollenlose Alt-Mappings werden nicht automatisch aufgewertet.
+
+`sales_ownership_reconciliation` hält pro Tenant Revision, bestätigte Revision
+und letzten Prüfzeitpunkt. PostgreSQL-Trigger signalisieren Änderungen an
+Kunden, Dealstatus/-bezug, Ziel-Kundenbezügen, CRM-Besitzerstatus und neuen
+Zuweisungen atomar mit dem Import. Mappingänderungen signalisieren nach dem
+Settings-Speichern. Keine Kopplung an interne Tabellen der Shared-Jobbibliothek.
+Der registrierte minütliche Shared-Job überspringt aktuelle Zustände; offene
+Revisionen und ein mindestens eine Stunde alter Prüfzeitpunkt lösen einen
+Abgleich aus. Währenddessen eintreffende neuere Revisionen bleiben offen.
+Settings-Ausfälle bestätigen keinen Auftrag; der nächste Lauf versucht erneut.
+
+Abgleich nutzt den Planungslock und protokolliert alte/neue Mitgliedschaft,
+CRM-Besitzer und Grund als `customer-ownership-assigned`-Vorgangsereignis.
+Erledigte Zuweisungen, geschlossene Vorgänge und schon als erledigt importierte
+CRM-Aufgaben bleiben unverändert. Die Erkennung erfolgt über den Kunden mit
+mindestens einem nicht gelöschten `won`-Deal, auch bei weiteren offenen Deals.
+Unstrukturierte Arbeitslistenvorgänge werden nicht nachträglich verteilt.
+Ein neuer Verteilungslauf führt den Abgleich vor dem Commit aus.
+
+## Mehrfaches CRM-Owner-Mapping
+
+`crm.ownerMappings` bleibt eine Liste bestehender Einzelpaare. PUT nimmt optional
+`crmOwnerIds` entgegen; das bisherige `crmOwnerId` bleibt kompatibel. Alle Besitzer
+werden vor dem Schreiben geprüft. Speicherung ergänzt Paare, statt die erste
+Zuordnung des Benutzers zu ersetzen. Schreib-/Löschvorgänge verwenden den
+tenantgebundenen Planungslock. DELETE nimmt `crmOwnerId` als Queryparameter;
+ohne diesen Parameter sind mehrdeutige Mehrfachlöschungen verboten.
+`ResolveOwnerIdsAsync` liefert eine deduplizierte Menge aktiver Besitzer und
+ersetzt den Einzelresolver in Arbeitslistenfilter und Vorgangsautorisierung.
+Explizite Zuordnungen haben Vorrang; bei fehlenden Zuordnungen gilt nur ein
+eindeutiger aktiver E-Mail-Treffer. Namensvorschläge erweitern keinen Zugriff.
+
+## Fachmodellvertrag des Vertriebsassistenten
+
+Chat und MCP nutzen `SalesChatDomain.Instructions` zusammen mit den jeweiligen
+Workflows. Fachliche Begriffe, Datenherkunft, unterstützte Quellen, Profilkopien
+und Vorrang der Zeitraumziele sind explizit beschrieben. Die Parameterbeschreibungen
+der Regelwerkzeuge unterscheiden source und category; sales_rule_options liefert
+zusätzlich sourceDetails/unsupported. Vorhandene Backendvalidierung bleibt maßgeblich.
+Der Chat gibt nur bekannte Argument-/Versionsfehler der vier Regelaktionen
+als `rule_validation` mit message/nextStep zurück. Andere Ausnahmen bleiben im
+bestehenden Fehlerpfad. 4096 Ausgabetokens erlauben vollständige Funktionsargumente;
+die maximale Werkzeugiterationenzahl bleibt sechs. Die gemeinsame Modellanleitung
+fordert knappe deutsche Antworten, keine ungefragten technischen Formularlisten.
+
+## Regelbezogene Zielmengen und wirksame Pläne
+
+`TaskRuleGoals` löst historische Kategoriekeys auf Standardregelcodes auf.
+Das vorhandene Feld `TaskType` in Profilpositionen und Ziel-JSON ist aus
+Kompatibilitätsgründen weiterhin der API-/Speichername, enthält bei neuen
+Zielen aber den stabilen Regelcode. In Aufgaben/Zuweisungen bleibt `TaskType`
+die Kategorie; `RuleCode` bezeichnet dort separat die Herkunft. Keine weitere
+Schemaänderung für Zielmengen erforderlich. `/api/task-goal-profiles/rules`
+liefert tenantgebunden Codes, Titel und Beschreibungen ohne Filterdefinitionen.
+Speichern validiert Regelreferenzen, Duplikate und Mengen serverseitig.
+
+Der Verteilungslauf ermittelt zunächst persönliche und aktuell gültige
+Zeitraumziele. Nur die gespeicherte Audience wird vom Zeitraum ersetzt.
+Erst danach werden aktive Regeln mit verbleibender Tagesmenge materialisiert.
+Ohne explizite Menge/Regelreferenz erzeugt MaterializeAsync keine Vorgänge.
+Historische Tageszuweisungen werden über RuleCode bzw. den Bestandsfallback
+gezählt, unabhängig von einem späteren Branchenwechsel. Bestehende Ziele
+bleiben reserviert; mehrere passende Regeln werden nach Priorität behandelt.
+Unzugewiesene höher priorisierte Regeln verdrängen keine zugewiesene Regel.
+Explizite manuelle Einzelzuweisungen bleiben ein eigener bestätigter Weg.
+Zeiträume sind einschließlich Start-/Enddatum in Europe/Berlin; Regeln selbst
+enthalten keinen Kalender. Profilübernahme bleibt eine eigenständige Kopie.
+
+## Regelherkunft persönlicher Aufgaben
+
+`SalesTaskAssignment.RuleCode` speichert die bei automatischer oder manueller
+Erstzuweisung verwendete Regel. Eigene Erzeugungsregeln liefern ihren
+SourceRuleCode; Zuordnungsregeln liefern den tatsächlich zuerst passenden
+Datenbankcode. Spätere Filteränderung, Kategorieänderung oder Übertragung an
+eine andere Person berechnen diese Herkunft nicht neu. Regelumbenennungen
+werden für die Anzeige über den gespeicherten Code aufgelöst.
+
+Altzuweisungen ohne RuleCode fallen auf eine eigene USR-Quellregel zurück,
+ansonsten auf den Default zur gespeicherten historischen Kategorie. Unbekannte
+Kategorien erhalten einen separaten Legacy-Schlüssel. Der persönliche
+Overview-Endpunkt berechnet alle Zähler aus genau der zurückgegebenen Liste
+(offen plus heute in Zoho erledigt). Keine erneute Auswertung aktueller Filter
+für die Navigationszuordnung. Die additive EF-Migration ergänzt nur die
+nullable Spalte; Bestandsdaten werden nicht umgeschrieben.
+
+## Agentenwerkzeuge für Aufgabenregeln
+
+`SalesRuleTools` erweitert die bestehende partielle `SalesOperationsTools`:
+
+- `sales_rule_options`: Quellen, Feld-/Operatorenkatalog, Kategorien und
+  echte Pipelines/Stufen; Suche und Seiten zu maximal 50 Einträgen.
+- `sales_list_rules`: Suche nach gespeicherten Regeln, maximal 20 je Seite.
+- `sales_get_rule`: vollständige Definition und aktuelle Version.
+- `sales_preview_rule`: ungespeicherte Definition prüfen, maximal fünf
+  Beispieltreffer mit Gründen. Keine Vorschau-Tokens im Modelloutput.
+- `sales_prepare_rule`: vollständige neue/geänderte Regel nach Validierung
+  und Vorschau als Speichervorschlag vorbereiten.
+- `sales_prepare_rule_activation` und `sales_prepare_rule_deactivation`:
+  getrennte, konkret versionierte Aktivierungs-/Deaktivierungsvorschläge.
+
+Alle Werkzeuge verwenden `TaskRuleService` und die bestehenden Adminprüfungen.
+Katalogzugriffe aus Tools verwenden ausdrücklich `initializeDefaults: false`;
+auch ein leerer Mandant wird durch Lesewerkzeuge nicht verändert. Neue Regeln
+benötigen eine ausdrückliche Bestätigung über die bestehende Karte bzw.
+`sales_apply_change`. Das Modell bekommt weder Approval-Token noch Apply-Tool.
+MCP-Clients erhalten den Vorschlag mit Token und müssen vor Apply zustimmen lassen.
+
+`RuleChange` liegt im bestehenden zeitbegrenzten, geschützten Änderungsnachweis
+und ist an Benutzer/Mandant gebunden. Neuanlagen tragen schon im Vorschlag
+eine feste serverseitige ID; Replay wird unter dem Planungsschloss abgewiesen.
+Änderungen verwenden Versionsprüfung und deaktivieren. Aktivierung enthält
+zusätzlich den bestehenden Vorschau-Nachweis für die gespeicherte Definition.
+Zwischenzeitliche Bearbeitung, andere Benutzer, Ablauf oder veränderte
+Berechtigung verhindern die Übernahme. Bestätigungstexte zeigen Name,
+Beschreibung, Quelle, Kategorie, Priorität, sämtliche Bedingungen und Wirkung.
+
+Der MCP-Prompt `sales_task_rules` und die Agent-Instructions erläutern
+Quellobjekte, UND/ODER, fehlende Kontaktwerte, Nachschlagen realer IDs und
+getrennte Bestätigung. Toolaufrufe erhalten passende SignalR-Fortschrittstexte.
+Keine zusätzlichen Modellanbieter, Vault-Schlüssel oder CRM-Schreibwege.
+
+## Konfigurierbare Aufgabenregeln
+
+Die Quelle `work-item` ergänzt die Erzeugungsregeln um die Zuordnung vorhandener
+Arbeitsvorgänge. `TaskRuleDefaults` liefert vier aktive Defaults mit stabilen
+mandantenbezogenen IDs, Codes `DEFAULT-*`, Name, Description und Configuration.
+Initialisierung läuft unter dem bestehenden Planungsschloss beim Katalogzugriff
+und vor der Verteilung. Nur fehlende Codes werden eingefügt; bestehende Werte
+werden niemals durch Seeding zurückgesetzt. Es ist keine EF-Migration nötig.
+
+Der Kategorie-Switch in `SalesTaskPlanningService` wurde durch gespeicherte
+Prädikate ersetzt. Prioritäten 100/90/80/70 erhalten die bisherige Reihenfolge
+Verlängerung/Reaktivierung/Kaltakquise/Wiedervorlage. Filter umfassen Zieltyp,
+Vorgangstyp, Quellregel, Lead-Kontakt, Telefon, Vorgänger, anderen offenen
+Folgeschritt und Freigabebedarf. Verfügbarkeit, reservierte Ziele, erledigte
+CRM-Aufgaben, Fälligkeit und Branchenprüfung bleiben gemeinsame Bedingungen.
+Die Vorschau nutzt dieselbe Kandidatenaufbereitung; Regelüberlappungen und
+Quoten können die tatsächliche Zuweisung weiter begrenzen. Zuordnungsregeln
+erzeugen keine WorkItems. Bereits zugewiesene Kategorien bleiben gespeichert.
+Ein Wechsel zwischen Zuordnung und Erzeugung erfordert eine neue Regel.
+
+`/api/task-rules` liest Katalog/Regeln und speichert Entwürfe; `/{id}/preview`,
+`/{id}/activate` und `/{id}/deactivate` sind getrennte Aktionen. Gespeichert
+wird in der vorhandenen `SalesRuleDefinition`, AutomationMode `task-rule-v1`,
+mit `USR-`-Code und versioniertem JSON-Vertrag. Versionen plus derselbe
+mandantenbezogene PostgreSQL-Advisory-Lock wie die Aufgabenverteilung verhindern
+verlorene Änderungen und parallele Erzeugung. Kein zusätzlicher Schemawechsel.
+
+Der feste Feld-/Operatorenkatalog wird als parametrisierte LINQ-Abfrage in
+PostgreSQL ausgeführt, nie als frei eingegebenes SQL. Quellen sind Deals oder
+Leads. Bei Deals werden Pipeline/Stufe am Deal und Branche/Kontakt am Kunden
+geprüft; Aufgaben bleiben dem Deal zugeordnet. Leads haben eigene Kontakt-
+und Telefonfelder sowie Kundenbranche als Fallback. Fehlende Werte erfüllen
+keinen Ungleichheits- oder Altersfilter. Inaktive, gelöschte, terminale und
+gesperrte Ziele werden unabhängig von ODER-Bedingungen ausgeschlossen.
+Referenzierte Pipelines/Stufen müssen zum aktuellen Mandanten gehören.
+
+Vorschau zählt Treffer und mögliche neue Vorgänge und zeigt maximal 20
+Beispiele mit passenden Gruppennummern. ASP.NET Data Protection schützt den
+Aktivierungsnachweis (zehn Minuten, Benutzer/Mandant/ID/Version/Hash).
+Neustart oder eine andere Replik ohne gemeinsamen Data-Protection-Schlüssel
+kann eine neue Vorschau erforderlich machen; ein ungültiger Nachweis aktiviert
+keine Regel. Die bestehenden Deployment-Vorgaben für Data Protection gelten.
+
+`sales-task-distribution` materialisiert aktive Regeln vor der Tagesverteilung.
+Pro Regel/Lauf maximal 500 neue Vorgänge; weitere Treffer folgen später.
+Überlappungen eigener Regeln: höhere Priorität, dann Regel-ID; selbst noch
+nicht erzeugte Treffer einer höher priorisierten Regel bleiben für sie reserviert.
+Stabile IDs und vorhandene Vorgänge verhindern erneute Erzeugung für dasselbe
+Regel/Ziel-Paar, auch nach Abschluss. Das gilt auch nach Regelbearbeitung;
+eine neue Kampagne benötigt eine neue Regel. Quellregel, Version, Filter und
+Trefferdaten werden beim Erzeugen im WorkItemEvent protokolliert.
+
+Nicht mehr passende, unzugewiesene Vorgänge werden aufgelöst. Bestehende
+Zuweisungen bleiben bei Regeländerung/Deaktivierung erhalten; ungültig gewordene
+oder gelöschte Ziele werden auch bei zugewiesenen Vorgängen aufgelöst.
+Eigene Kategorien werden durch `custom-task:<category>` abgebildet und nutzen
+die vorhandenen Branchen-/Tagesquoten und den Zuweisungsschutz pro Ziel.
+Standardregeln laufen weiter. Der nächste bestehende CRM-Abgleich spiegelt
+neue aktive Vorgänge gemäß seiner konfigurierten Schreibwege nach Zoho;
+die Regelauswertung selbst macht keine CRM-Aufrufe.
+
 ## Vertriebsassistent und MCP
 
 Sales hostet einen zustandslosen MCP-Endpunkt unter `/api/strategy/mcp`.

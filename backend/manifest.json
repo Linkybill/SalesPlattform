@@ -231,54 +231,6 @@
       }
     },
     {
-      "key": "crm.ownerMappings",
-      "name": "CRM-Benutzerzuordnungen",
-      "description": "Ordnet Plattform-Benutzer ihrem CRM-Vertreter zu. Die Liste wird im Tenant-Portal unter AppSettings gepflegt; der CRM-Vertreter wird über seine E-Mail-Adresse gefunden.",
-      "category": "Arbeitsliste · Zuständigkeit",
-      "type": "json",
-      "defaultValue": [],
-      "scopes": ["tenantApp"],
-      "validation": { "maxItems": 500 },
-      "editor": {
-        "type": "list",
-        "uniqueBy": "platformUserEmail",
-        "requiredAnyOf": ["crmOwnerEmail", "crmOwnerId"],
-        "addLabel": "Vertreterzuordnung hinzufügen",
-        "removeLabel": "Zuordnung entfernen",
-        "fields": [
-          {
-            "key": "platformUserEmail",
-            "label": "Plattform-Benutzer (E-Mail)",
-            "type": "string",
-            "required": true,
-            "placeholder": "name@unternehmen.de",
-            "description": "E-Mail-Adresse des Benutzers im Identity-Portal."
-          },
-          {
-            "key": "platformUserSubject",
-            "label": "Plattform-Benutzer-ID (optional)",
-            "type": "string",
-            "placeholder": "sub aus dem Identity-Token",
-            "description": "Optional; die E-Mail-Adresse reicht für die Zuordnung."
-          },
-          {
-            "key": "crmOwnerId",
-            "label": "CRM-Vertreter-ID (Legacy-kompatibel)",
-            "type": "string",
-            "placeholder": "interne CRM-ID",
-            "description": "Wird für bestehende Zuordnungen unterstützt. Neue Zuordnungen sollten die E-Mail-Adresse verwenden."
-          },
-          {
-            "key": "crmOwnerEmail",
-            "label": "CRM-Vertreter (E-Mail, bevorzugt)",
-            "type": "string",
-            "placeholder": "vertreter@unternehmen.de",
-            "description": "Muss zu einem aktiven, synchronisierten CRM-Vertreter passen."
-          }
-        ]
-      }
-    },
-    {
       "key": "sales.reports.attainmentGreen",
       "name": "Zielerreichung: grün über (%)",
       "description": "Grenzwert der Cockpit-Statusampel. Zwischen Rot- und Grüngrenze gilt Gelb.",

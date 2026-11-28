@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http.Connections;
 using ModelContextProtocol;
 using ModelContextProtocol.AspNetCore;
 using SalesPlattform.Backend.Services;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace SalesPlattform.Backend.Strategy;
 
@@ -16,6 +17,7 @@ public static class SalesStrategyEndpoints
     {
         services.AddScoped<SalesStrategyTools>();
         services.AddScoped<SalesOperationsTools>();
+        services.TryAddScoped<TaskRuleService>();
         services.AddDataProtection();
         services.AddSignalR().AddHubOptions<SalesChatHub>(options => options.MaximumReceiveMessageSize = 96 * 1024);
         services.AddScoped<SalesModelSettings>();
@@ -53,6 +55,7 @@ public static class SalesStrategyEndpoints
             try { return await next(context); }
             catch (UnauthorizedAccessException) { return Results.Forbid(); }
             catch (SalesTaskPlanConflictException error) { return Results.Conflict(new { message = error.Message }); }
+            catch (TaskRuleConflictException error) { return Results.Conflict(new { message = error.Message }); }
             catch (TeamDirectoryUnavailableException) { return Results.Problem("Benutzerverzeichnis derzeit nicht erreichbar.", statusCode: 503); }
             catch (KeyNotFoundException) { return Results.NotFound(); }
             catch (Exception error) when (error is McpException or ArgumentException)

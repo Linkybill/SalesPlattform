@@ -35,6 +35,7 @@ const exampleQuestions = [
   'Welche Aufgaben hat …?',
   'Weise die Aufgabe … meiner Kollegin … zu.',
   'Erstelle für heute ein Tagesprofil mit …',
+  'Erstelle eine Aufgabenregel für die Pipeline … und zeige mir zuerst die Treffer.',
 ]
 
 export function SalesChatWidget({ model, initiallyOpen = false }: { model: ModelStatus; initiallyOpen?: boolean }) {

@@ -7,6 +7,8 @@ import { UsagePage } from './UsagePage'
 import { TeamsPage } from './TeamsPage'
 import { TaskGoalProfilesPage } from './TaskGoalProfilesPage'
 import { MySalesTasksPage } from './MySalesTasksPage'
+import { TaskRulesPage } from './TaskRulesPage'
+import { OwnerMappingPage } from './OwnerMappingPage'
 import { SalesStrategyPage, SalesChatWidget, type ModelStatus } from './SalesStrategyPage'
 import { resolveSalesRoute } from './salesRoutes'
 import { useApplicationContext } from '@hammer2fall/identity-platform-react'
@@ -60,6 +62,8 @@ function SalesPage({ route }: { route: ReturnType<typeof resolveSalesRoute> }) {
   if (route === 'usage') return <UsagePage />
   if (route === 'teams') return <TeamsPage />
   if (route === 'task-goal-profiles') return <TaskGoalProfilesPage />
+  if (route === 'task-rules') return <TaskRulesPage />
+  if (route === 'owner-mappings') return <OwnerMappingPage />
   if (route === 'worklist') return <DashboardPage />
   if (route === 'my-tasks' || route === 'strategy') return <MySalesTasksPage />
   return <ReportsPage />

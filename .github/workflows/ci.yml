@@ -30,6 +30,17 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    services:
+      task-rules-postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: sales_rules_test
+          POSTGRES_PASSWORD: synthetic-rules-test
+        ports:
+          - 55441:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sales_rules_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       GITHUB_PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
       NuGetPackageSourceCredentials_github: Username=github;Password=${{ secrets.PACKAGES_TOKEN }}
@@ -72,6 +83,8 @@ jobs:
           dotnet build tests/Reports/Reports.csproj -c Release --no-restore --warnaserror
           dotnet run --project tests/Reports/Reports.csproj -c Release --no-build --no-restore
       - name: Sales Strategy MCP and Agent Framework checks
+        env:
+          SALES_CHAT_TEST_POSTGRES: Host=127.0.0.1;Port=55441;Database=sales_rules_test;Username=postgres;Password=synthetic-rules-test
         run: |
           dotnet restore tests/SalesStrategy/SalesStrategy.Checks.csproj --configfile backend/NuGet.Config
           dotnet build tests/SalesStrategy/SalesStrategy.Checks.csproj -c Release --no-restore --warnaserror
@@ -79,6 +92,11 @@ jobs:
       - name: Frontend typecheck and production build
         working-directory: frontend
         run: npm ci --no-audit --no-fund && npm run lint && npm run build
+      - name: Task rule PostgreSQL regression checks
+        run: |
+          dotnet restore tests/TaskRules/TaskRules.csproj --configfile backend/NuGet.Config
+          dotnet build tests/TaskRules/TaskRules.csproj -c Release --no-restore --warnaserror
+          dotnet run --project tests/TaskRules/TaskRules.csproj -c Release --no-build --no-restore
       - name: Daily CRM usage aggregation checks
         # Compile the real Npgsql query without live database access.
         run: |
