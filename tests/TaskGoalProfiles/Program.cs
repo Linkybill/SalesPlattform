@@ -35,7 +35,7 @@ if (postgres)
     await schema.Database.MigrateAsync();
     Check(!(await schema.Database.GetPendingMigrationsAsync()).Any(), "Repeat startup migration has no pending changes.");
 }
-var items = TaskGoalProfileService.Types.Where(t => t.Key != "renewal-conversation").Select((t, n) => new TaskGoalItemDto(t.Key, 25, 10, 6, n + 1)).ToArray();
+var items = TaskGoalProfileService.Types.Where(t => t.Key is "cold-call" or "lead-reactivation-call").Select((t, n) => new TaskGoalItemDto(t.Key, 25, 10, 6, n + 1)).ToArray();
 var valid = new SaveTaskGoalProfileRequest(" Junior ", 240, items, null);
 using (var payload = System.Text.Json.JsonDocument.Parse("""{"id":"test-lead","Company":"Test","Industry":"Logistik"}"""))
 {
@@ -68,7 +68,7 @@ TaskGoalProfileDto created;
 await using (var db = Open(tenant))
 {
     created = await TaskGoalProfileService.SaveToDatabaseAsync(db, null, valid, default);
-    Check(created.Name == "Junior" && created.Items.Length == 3 && created.Items.Sum(i => i.DailyTarget) == 18, "Create saves typed goals and normalized name.");
+    Check(created.Name == "Junior" && created.Items.Length == 2 && created.Items.Sum(i => i.DailyTarget) == 12, "Create saves typed goals and normalized name.");
     Check(await db.TaskGoalProfileItems.AllAsync(i => i.TenantId == tenant), "Every item has the current tenant.");
 }
 await using (var db = Open(Guid.NewGuid()))
@@ -84,7 +84,7 @@ await using (var db = Open(tenant))
     var edited = await TaskGoalProfileService.SaveToDatabaseAsync(db, created.Id, changed, default);
     Check(edited.Revision != created.Revision && edited.Items[0].DailyTarget == 50, "A count-only request updates the daily target.");
     Check(edited.DailyCapacityMinutes == 240 && edited.Items[0].SharePercent == 25, "A count-only edit preserves previous planning data.");
-    Check(await db.TaskGoalProfileItems.CountAsync() == 3, "Editing updates existing goals without duplicates.");
+    Check(await db.TaskGoalProfileItems.CountAsync() == 2, "Editing updates existing goals without duplicates.");
 }
 await using (var db = Open(tenant))
 {
@@ -116,7 +116,7 @@ await using (var db = Open(tenant))
     var now = new DateTimeOffset(2026, 11, 26, 12, 0, 0, TimeSpan.Zero);
     var day = DateOnly.FromDateTime(now.DateTime);
     string Config(int target, string[] industries) => System.Text.Json.JsonSerializer.Serialize(
-        new SalesTaskGoalConfiguration(TaskGoalProfileService.Types.Where(t => t.Key != "renewal-conversation").Select(t =>
+        new SalesTaskGoalConfiguration(TaskGoalProfileService.Types.Where(t => t.Key is "cold-call" or "lead-reactivation-call").Select(t =>
             new DailyTaskGoal(t.Key, t.Key == "cold-call" ? target : 0)).ToArray(), industries));
 
     var personal = new SalesTaskGoalPlan { Id = Guid.NewGuid(), TenantId = tenant, MembershipId = member,
@@ -130,7 +130,7 @@ await using (var db = Open(tenant))
         var id = Guid.NewGuid();
         var workId = Guid.NewGuid();
         db.SalesLeads.Add(new SalesLead { Id = id, TenantId = tenant, Name = "Testlead", Phone = "123",
-            Industry = industry, Status = status, SourceCreatedAt = now.AddDays(-1) });
+            Industry = industry, Status = status, LastContactAt = type == "lead-reactivation" ? now : null, SourceCreatedAt = now.AddDays(-1) });
         db.SalesWorkItems.Add(new SalesWorkItem { Id = workId, TenantId = tenant, Title = "Testaufgabe",
             WorkItemType = type, WorkItemChainId = workId, Status = "open", CreatedAt = now, UpdatedAt = now,
             Relations = [new SalesWorkItemRelation { Id = Guid.NewGuid(), TenantId = tenant, TargetId = id,
@@ -193,7 +193,7 @@ await using (var db = Open(tenant))
 
     var futureDate = day.AddDays(3);
     SalesTeamUser[] audience = [new(member, "planner@example.test")];
-    var overrideGoals = TaskGoalProfileService.Types.Where(t => t.Key != "renewal-conversation").Select(t => new DailyTaskGoal(t.Key, 0)).ToArray();
+    var overrideGoals = TaskGoalProfileService.Types.Where(t => t.Key is "cold-call" or "lead-reactivation-call").Select(t => new DailyTaskGoal(t.Key, 0)).ToArray();
     var request = new SaveSalesTaskPlan("Überschreiben", overrideGoals, ["Handel"], null, futureDate, futureDate);
     var added = await SalesTaskPlanningService.SaveToDatabaseAsync(db, null, null, request, audience, day, default);
     await Reject<ArgumentException>(() => SalesTaskPlanningService.SaveToDatabaseAsync(db, null, null, request, audience, day, default));

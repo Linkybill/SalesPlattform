@@ -169,7 +169,7 @@ var tools = await mcp.ListToolsAsync();
 Check(tools.Select(tool => tool.Name).Order().SequenceEqual(new[] { "sales_apply_change", "sales_call_priorities",
     "sales_daily_plan_options", "sales_explain_priority", "sales_find_people", "sales_find_users", "sales_list_tasks", "sales_list_user_tasks", "sales_prepare_assignment",
     "sales_prepare_daily_plan", "sales_renewal_risks", "sales_rule_options", "sales_list_rules", "sales_get_rule", "sales_preview_rule",
-    "sales_prepare_rule", "sales_prepare_rule_activation", "sales_prepare_rule_deactivation" }.Order()), "MCP lists analysis, task and rule tools");
+    "sales_prepare_rule", "sales_prepare_rule_activation", "sales_prepare_rule_deactivation", "sales_list_distribution_rules", "sales_prepare_distribution_rule" }.Order()), "MCP lists analysis, task and rule tools");
 var prompts = await mcp.ListPromptsAsync();
 Check(prompts.Select(prompt => prompt.Name).Order().SequenceEqual(new[] { "sales_assignment", "sales_daily_plan", "sales_task_rules", "sales_tasks" }),
     "MCP exposes discoverable skills");
@@ -317,7 +317,7 @@ static async Task CheckOperationsAsync(string connectionString, HttpClient http,
         TargetId = Guid.NewGuid(), TargetType = "customer" });
     db.SalesLeads.Add(new SalesLead { Id = lead, TenantId = tenant, Name = "Neuer Kontakt", Phone = "123", Status = "new" });
     db.SalesWorkItems.Add(new SalesWorkItem { Id = availableTask, TenantId = tenant, WorkItemChainId = availableTask,
-        Status = "open", WorkItemType = "lead-first-response", Title = "Neuen Kontakt anrufen", Relations =
+        Status = "open", WorkItemType = "custom-task:DEFAULT-COLD-CALL", SourceRuleCode = "DEFAULT-COLD-CALL", Title = "Neuen Kontakt anrufen", Relations =
             [new SalesWorkItemRelation { TenantId = tenant, TargetType = "lead", TargetId = lead, RelationRole = "primary" }] });
     await db.SaveChangesAsync();
     db.ChangeTracker.Clear();
@@ -512,6 +512,23 @@ static async Task CheckMultipleOwnersAsync(SalesPlattformDbContext db, HttpClien
 
 static async Task CheckRuleOperationsAsync(SalesPlattformDbContext db, HttpClient http, McpClient admin, McpClient member)
 {
+    var profileCount = await db.TaskGoalProfiles.CountAsync();
+    var distribution = await admin.CallToolAsync("sales_prepare_distribution_rule", new Dictionary<string, object?> {
+        ["name"] = "Akquise-Mix", ["filters"] = new[] { new DailyTaskGoal("DEFAULT-COLD-CALL", 12), new DailyTaskGoal("DEFAULT-REACTIVATION", 3) }
+    });
+    Check(distribution.IsError != true && await db.TaskGoalProfiles.CountAsync() == profileCount, "Preparing a named filter/quantity mapping does not write it.");
+    var distributionApproval = distribution.StructuredContent!.Value.GetProperty("approval").GetString();
+    Check((await member.CallToolAsync("sales_apply_change", new Dictionary<string, object?> { ["approval"] = distributionApproval })).IsError == true,
+        "Distribution approval is bound to the initiating administrator.");
+    Check((await admin.CallToolAsync("sales_apply_change", new Dictionary<string, object?> { ["approval"] = distributionApproval })).IsError != true,
+        "Confirmed distribution proposal saves a reusable rule.");
+    Check((await admin.CallToolAsync("sales_apply_change", new Dictionary<string, object?> { ["approval"] = distributionApproval })).IsError == true,
+        "Replaying distribution creation cannot duplicate the rule.");
+    var profile = await db.TaskGoalProfiles.AsNoTracking().Include(p => p.Items).SingleAsync(p => p.Name == "Akquise-Mix");
+    Check(profile.Items.Count == 2 && profile.Items.Single(i => i.TaskType == "DEFAULT-COLD-CALL").DailyTarget == 12,
+        "Distribution rule stores stable filter codes and independent numeric quantities.");
+    Check((await admin.CallToolAsync("sales_list_distribution_rules", new Dictionary<string, object?>())).IsError != true,
+        "Agent can load distribution IDs and revisions for editing.");
     var before = await db.SalesRuleDefinitions.CountAsync();
     var optionResult = await admin.CallToolAsync("sales_rule_options", new Dictionary<string, object?>());
     Check(optionResult.IsError != true && JsonSerializer.Serialize(optionResult).Contains("pipeline"), "Rule fields and pipeline catalog are discoverable through MCP.");
@@ -657,7 +674,7 @@ sealed class SyntheticModel : IChatClient
 {
     public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
-        if (options?.MaxOutputTokens != 4096 || options.Tools?.OfType<AIFunction>().Count() != 17
+        if (options?.MaxOutputTokens != 4096 || options.Tools?.OfType<AIFunction>().Count() != 19
             || options.Tools.OfType<AIFunction>().Any(f => f.Name == "sales_apply_change"))
             throw new InvalidOperationException("Agent tool bindings or output limit are incorrect.");
         var isRule = messages.Any(m => m.Text == "Regel im Chat");
@@ -665,12 +682,12 @@ sealed class SyntheticModel : IChatClient
         if (!instructions.Contains("FACHMODELL DER SALESPLATTFORM") || !instructions.Contains("Profilübernahme")
             || !instructions.Contains("scope customer") || !instructions.Contains("Werkzeugergebnis ist eine"))
             throw new InvalidOperationException("The model needs the full domain contract, lifecycle and tool-result semantics.");
-        if (!instructions.Contains("Eine Aufgabenregel enthält keine Zuweisung an Team oder Person")
+        if (!instructions.Contains("Ein Aufgabenfilter enthält keine Zuweisung an Team oder Person")
             || !instructions.Contains("keine Skala von 1 bis 5")
             || !instructions.Contains("Ein Auftrag, eine Regel anzulegen"))
             throw new InvalidOperationException("The model must receive the separation of rules and recipient planning, including the actual priority range.");
         if (!instructions.Contains("Frage Benutzer nicht nach source, category, groups")
-            || !instructions.Contains("work-item ist niemals eine Kategorie"))
+            || !instructions.Contains("work-item darf nicht als Erzeugungsquelle verwendet werden"))
             throw new InvalidOperationException("The model must translate business requirements without demanding technical rule fields.");
         var ruleSchema = options.Tools.OfType<AIFunction>().Single(f => f.Name == "sales_prepare_rule").JsonSchema.GetRawText();
         if (!ruleSchema.Contains("displayName") || !ruleSchema.Contains("scope") || !ruleSchema.Contains("entity") || ruleSchema.Contains("\"category\"") || ruleSchema.Contains("\"taskTitle\""))
@@ -718,7 +735,7 @@ sealed class SyntheticModel : IChatClient
         var args = new Dictionary<string, object?>
         {
             ["name"] = "Tagesprofil aus Chat",
-            ["goals"] = JsonSerializer.SerializeToElement(TaskRuleDefaults.Definitions.Where(d => d.Configuration.Scope == "acquisition").Select(d => new DailyTaskGoal(d.Code, 2))),
+            ["goals"] = JsonSerializer.SerializeToElement(TaskRuleDefaults.Definitions.Where(d => d.Configuration.Scope == "acquisition" && d.Configuration.Source != "work-item").Select(d => new DailyTaskGoal(d.Code, 2))),
             ["industries"] = JsonSerializer.SerializeToElement(Array.Empty<string>())
         };
         if (isRule) args = new Dictionary<string, object?> { ["ruleId"] = null,

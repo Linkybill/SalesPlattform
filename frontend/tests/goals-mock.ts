@@ -1,8 +1,7 @@
 const types = [
   { key: 'cold-call', name: 'Kaltakquise-Anruf' },
   { key: 'lead-reactivation-call', name: 'Lead-Reaktivierungsanruf' },
-  { key: 'renewal-conversation', name: 'Verlängerungsgespräch' },
-  { key: 'follow-up', name: 'Wiedervorlage bearbeiten' },
+    { key: 'pipeline', name: 'Pipeline nachfassen' },
 ]
 const profiles: Record<string, unknown>[] = []
 const plans: Record<string, unknown>[] = []
@@ -12,8 +11,8 @@ const context = {
   authorizedFetch: async (url: string, init?: RequestInit) => {
     if (url.endsWith('/types')) return Response.json(types)
     if (url.endsWith('/rules')) return Response.json([...types.map((type, index) => ({ ...type,
-      key: ['DEFAULT-COLD-CALL', 'DEFAULT-REACTIVATION', 'DEFAULT-RENEWAL', 'DEFAULT-FOLLOW-UP'][index],
-      description: 'Auswahl vorhandener Aufgaben nach gespeicherter Regel.' })),
+      key: ['DEFAULT-COLD-CALL', 'DEFAULT-REACTIVATION', 'USR-pipeline'][index],
+      description: 'Erzeugt Aufgaben aus CRM-Daten.' })),
       { key: 'USR-retail', name: 'Kaltkontakte Handel', description: 'Eigene Regel für Handelskontakte.' }])
     if (window.location.search.includes('load-error')) return new Response('', { status: 503 })
     if (url.endsWith('/industries')) return Response.json(['Baugewerbe', 'Handel'])

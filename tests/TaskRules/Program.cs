@@ -75,10 +75,12 @@ await Reject<TaskRuleConflictException>(() => { service.ValidateProof(token, rul
 await Reject<TaskRuleConflictException>(() => { service.ValidateProof(token, rule, tenant, "tester", now.AddMinutes(11)); return Task.CompletedTask; });
 await Reject<TaskRuleConflictException>(() => { service.ValidateProof("tampered", rule, tenant, "tester", now); return Task.CompletedTask; });
 
+await TaskRuleDefaults.EnsureAsync(db, default);
+foreach (var seeded in await db.SalesRuleDefinitions.Where(r => r.Code.StartsWith("DEFAULT-")).ToArrayAsync()) seeded.IsEnabled = false;
 rule.IsEnabled = true; await db.SaveChangesAsync();
-Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(db, now, default) == 0 && !await db.SalesWorkItems.AnyAsync(), "Enabled rule without an employee or active period plan never creates work.");
-Check(await TaskRuleEngine.MaterializeAsync(db, now, default) == 0, "Materialization without explicit applicable rules fails closed.");
-Check(await TaskRuleEngine.MaterializeAsync(db, now, default, new HashSet<string> { rule.Code }) == 1, "Applicable active rule creates its matching work item.");
+Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(db, now, default) == 0 && await db.SalesWorkItems.CountAsync() == 1 && !await db.SalesTaskAssignments.AnyAsync(), "An active filter creates its task pool even without any distribution plan.");
+Check(await TaskRuleEngine.MaterializeAsync(db, now, default) == 0, "Repeated independent generation is idempotent.");
+Check(await TaskRuleEngine.MaterializeAsync(db, now, default, new HashSet<string> { rule.Code }) == 0, "An explicit filter selection cannot duplicate the existing pool.");
 Check(await TaskRuleEngine.MaterializeAsync(db, now, default, new HashSet<string> { rule.Code }) == 0, "Repeated evaluation does not duplicate tasks.");
 Check(await TaskRuleEngine.Available(db, rule, configuration, now).CountAsync() == 0, "Existing task is excluded from potential new tasks.");
 var work = await db.SalesWorkItems.SingleAsync();
@@ -151,7 +153,7 @@ await using (var defaultsDb = Open(Guid.NewGuid()))
     await TaskRuleDefaults.EnsureAsync(defaultsDb, default);
     await TaskRuleDefaults.EnsureAsync(defaultsDb, default);
     var defaults = await defaultsDb.SalesRuleDefinitions.ToArrayAsync();
-    Check(defaults.Length == 4 && defaults.All(r => r.IsEnabled && !string.IsNullOrWhiteSpace(r.Description)), "Exactly four described, enabled defaults are seeded idempotently per tenant.");
+    Check(defaults.Length == 4 && defaults.Count(r => r.IsEnabled) == 3 && defaults.All(r => !string.IsNullOrWhiteSpace(r.Description)), "Three CRM generators and one disabled historical follow-up definition are seeded idempotently.");
     var changedDefault = defaults.Single(r => r.Code == "DEFAULT-COLD-CALL");
     changedDefault.Name = "Eigener Titel"; changedDefault.Description = "Eigene Beschreibung";
     changedDefault.IsEnabled = false; changedDefault.Version = 7;
@@ -180,19 +182,19 @@ await using (var defaultsDb = Open(Guid.NewGuid()))
     changedDefault.IsEnabled = true;
     changedDefault.ParametersJson = JsonSerializer.Serialize(TaskRuleEngine.Read(changedDefault) with { Category = "follow-up" });
     await defaultsDb.SaveChangesAsync();
-    Check((await SalesTaskPlanningService.PreviewAssignmentRuleAsync(defaultsDb, TaskRuleEngine.Read(changedDefault), now, default)).Length == 1,
-        "Default preview uses available existing work, without creating tasks.");
+    Check(await TaskRuleEngine.Query(defaultsDb, TaskRuleEngine.Read(changedDefault), now).CountAsync() == 1,
+        "Default preview selects CRM leads, not existing work items.");
     Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(defaultsDb, now, default) == 1
         && (await defaultsDb.SalesTaskAssignments.SingleAsync()).TaskType == changedDefault.Code, "Distribution uses the stable rule as category.");
     Check((await defaultsDb.SalesTaskAssignments.SingleAsync()).RuleCode == changedDefault.Code, "Standard assignment records the matching rule even after category edits.");
-    Check(await defaultsDb.SalesWorkItems.CountAsync() == 1, "Defaults classify existing work without generating duplicate work items.");
+    Check(await defaultsDb.SalesWorkItems.CountAsync() == 2 && (await defaultsDb.SalesTaskAssignments.SingleAsync()).WorkItemId != defaultWork.Id, "Default creates a new CRM-based task and leaves the historical workflow task untouched.");
 }
 await using (var scoped = Open(Guid.NewGuid()))
 {
     await TaskRuleDefaults.EnsureAsync(scoped, default);
     var config = TaskRuleDefaults.Definitions.Single(d => d.Code == "DEFAULT-COLD-CALL").Configuration;
-    var firstRule = await TaskRuleService.SaveToDatabaseAsync(scoped, null, new("Regel A", 0, config with { Priority = 20 }), "test", default);
-    var secondRule = await TaskRuleService.SaveToDatabaseAsync(scoped, null, new("Regel B", 0, config with { Priority = 10 }), "test", default);
+    var firstRule = await TaskRuleService.SaveToDatabaseAsync(scoped, null, new("Regel A", 0, config with { Priority = 100, Groups = [[new("industry", "eq", "A"), new("phone", "present", "")]] }), "test", default);
+    var secondRule = await TaskRuleService.SaveToDatabaseAsync(scoped, null, new("Regel B", 0, config with { Priority = 90, Groups = [[new("industry", "eq", "B"), new("phone", "present", "")]] }), "test", default);
     foreach (var entity in await scoped.SalesRuleDefinitions.ToArrayAsync()) entity.IsEnabled = true;
     var profile = await TaskGoalProfileService.SaveToDatabaseAsync(scoped, null,
         new("Zwei Regeln derselben Kategorie", null, [new(firstRule.Code, null, null, 1, null), new(secondRule.Code, null, null, 1, null)], null), default);
@@ -207,7 +209,7 @@ await using (var scoped = Open(Guid.NewGuid()))
         new("Nur heute", [new(secondRule.Code, 1)], [], null, day, day), [team[0]], day, default);
     for (var n = 0; n < 9; n++)
     {
-        var target = new SalesLead { Id = Guid.NewGuid(), TenantId = scoped.CurrentTenantId, Name = $"Scope {n}", Phone = "123" };
+        var target = new SalesLead { Id = Guid.NewGuid(), TenantId = scoped.CurrentTenantId, Name = $"Scope {n}", Industry = n % 3 == 0 ? "A" : n % 3 == 1 ? "B" : "C", Phone = "123" };
         var item = new SalesWorkItem { Id = Guid.NewGuid(), TenantId = scoped.CurrentTenantId, Title = "Scope", WorkItemType = "lead-first-response", Status = "open", CreatedAt = now, UpdatedAt = now };
         item.WorkItemChainId = item.Id;
         item.Relations.Add(new SalesWorkItemRelation { Id = Guid.NewGuid(), TenantId = scoped.CurrentTenantId, WorkItemId = item.Id, TargetType = "lead", TargetId = target.Id, RelationRole = "primary" });
@@ -228,16 +230,18 @@ await using (var scheduled = Open(Guid.NewGuid()))
 {
     var scheduledRule = await TaskRuleService.SaveToDatabaseAsync(scheduled, null, new("Geplante Regel", 0, noContact), "test", default);
     (await scheduled.SalesRuleDefinitions.SingleAsync()).IsEnabled = true;
+    await TaskRuleDefaults.EnsureAsync(scheduled, default);
+    foreach (var seeded in await scheduled.SalesRuleDefinitions.Where(r => r.Code.StartsWith("DEFAULT-")).ToArrayAsync()) seeded.IsEnabled = false;
     scheduled.SalesLeads.Add(new SalesLead { Id = Guid.NewGuid(), TenantId = scheduled.CurrentTenantId, Name = "Zeitplantest", Phone = "123" });
     var date = SalesTaskPlanningService.LocalDay(now).AddDays(1);
     var plan = new SalesTaskGoalPlan { Id = Guid.NewGuid(), TenantId = scheduled.CurrentTenantId, Name = "Morgen", StartsOn = date, EndsOn = date,
         Audience = [Guid.NewGuid()], Configuration = JsonSerializer.Serialize(new SalesTaskGoalConfiguration([new(scheduledRule.Code, 1)], [])) };
     scheduled.Add(plan); await scheduled.SaveChangesAsync();
-    Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(scheduled, now, default) == 0 && !await scheduled.SalesWorkItems.AnyAsync(), "Future schedules neither generate nor assign work.");
+    Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(scheduled, now, default) == 0 && await scheduled.SalesWorkItems.CountAsync() == 1 && !await scheduled.SalesTaskAssignments.AnyAsync(), "Future schedules do not assign tasks; active filters already create the pool.");
     plan.DeactivatedAt = now; await scheduled.SaveChangesAsync();
-    Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(scheduled, now.AddDays(1), default) == 0 && !await scheduled.SalesWorkItems.AnyAsync(), "Deactivated schedules never execute despite matching dates.");
+    Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(scheduled, now.AddDays(1), default) == 0 && await scheduled.SalesWorkItems.CountAsync() == 1 && !await scheduled.SalesTaskAssignments.AnyAsync(), "Deactivated schedules leave the generated pool unassigned.");
     plan.DeactivatedAt = null; await scheduled.SaveChangesAsync();
-    Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(scheduled, now.AddDays(2), default) == 0 && !await scheduled.SalesWorkItems.AnyAsync(), "Expired schedules never generate work.");
+    Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(scheduled, now.AddDays(2), default) == 0 && await scheduled.SalesWorkItems.CountAsync() == 1 && !await scheduled.SalesTaskAssignments.AnyAsync(), "Expired schedules leave the generated pool unassigned.");
     Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(scheduled, now.AddDays(1), default) == 1, "A current schedule generates and assigns its referenced rule without a personal plan.");
 }
 await using (var switching = Open(Guid.NewGuid()))
@@ -254,16 +258,18 @@ await using (var switching = Open(Guid.NewGuid()))
         WorkItemId = generated[0].Id, TargetType = "lead", TargetId = generated[0].Relations.Single().TargetId,
         TaskType = "cold-call", Title = "Bereits zugewiesen", AssignedOn = SalesTaskPlanningService.LocalDay(now), RuleCode = entity.Code });
     await switching.SaveChangesAsync();
-    var selection = TaskRuleDefaults.Definitions.Single(d => d.Code == "DEFAULT-COLD-CALL").Configuration;
-    var changed = await TaskRuleService.SaveToDatabaseAsync(switching, entity.Id, new("Quellenwechsel", entity.Version, selection), "test", default);
-    Check(!changed.Enabled && changed.Code == original.Code && changed.Configuration.Source == "work-item", "Generator can become a selection rule, keeping identity and requiring reactivation.");
+    var selection = TaskRuleDefaults.LegacyDefinitions.Single(d => d.Code == "DEFAULT-COLD-CALL").Configuration;
+    await Reject<ArgumentException>(() => TaskRuleService.SaveToDatabaseAsync(switching, entity.Id,
+        new("Quellenwechsel", entity.Version, selection), "test", default));
+    var changed = await TaskRuleService.SaveToDatabaseAsync(switching, entity.Id,
+        new("Umbenannter Filter", entity.Version, noContact with { Source = "customer", Groups = [[new("lastContact", "missing", "")]] }), "test", default);
+    Check(!changed.Enabled && changed.Code == original.Code, "Changing CRM source preserves stable filter identity and requires reactivation.");
     entity.IsEnabled = true; await switching.SaveChangesAsync();
-    Check(await TaskRuleEngine.MaterializeAsync(switching, now, default, new HashSet<string> { entity.Code }) == 0
-        && generated[0].Status == "open" && generated[1].Status == "resolved", "Switching to selection preserves assigned tasks, retires unassigned generated tasks and creates none.");
-    var reversed = await TaskRuleService.SaveToDatabaseAsync(switching, entity.Id, new("Quellenwechsel", entity.Version, noContact), "test", default);
-    Check(!reversed.Enabled && reversed.Configuration.Source == "lead", "Selection rules can switch back to generation with fresh activation required.");
+    Check(await TaskRuleEngine.MaterializeAsync(switching, now, default) == 0
+        && generated[0].Status == "open" && generated[1].Status == "resolved", "Source change preserves assigned tasks and retires obsolete pool entries.");
+
 }
-var matchers = TaskRuleDefaults.Definitions.OrderByDescending(d => d.Configuration.Priority)
+var matchers = TaskRuleDefaults.LegacyDefinitions.OrderByDescending(d => d.Configuration.Priority)
     .Select(d => (d.Configuration.Category, Match: TaskRuleEngine.Predicate(d.Configuration, now).Compile())).ToArray();
 var equivalenceCases = 0;
 foreach (var target in new[] { "lead", "contract", "offer" })
@@ -301,6 +307,7 @@ Check(SalesTaskPlanningService.BuildMyRuleNavigation([DisplayTask("A")],
 Check(SalesTaskPlanningService.BuildMyRuleNavigation([DisplayTask("deleted")], []).Single().Count == 1, "Tasks remain accessible when a rule definition is absent.");
 await OwnershipChecks.Run(db, pipeline.Id, stage.Id, Check);
 await using (var combinedDb = Open(Guid.NewGuid())) await CombinedRuleChecks.Run(combinedDb, Check);
+await using (var generationDb = Open(Guid.NewGuid())) await GenerationChecks.Run(generationDb, Check);
 await using (var other = Open(otherTenant))
 {
     Check(!await other.SalesTaskAssignments.AnyAsync(a => a.CustomerId != null), "Owner-routed assignments remain tenant isolated.");

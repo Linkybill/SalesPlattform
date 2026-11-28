@@ -129,7 +129,7 @@ export function SalesTaskPlansPanel({ profiles, types, industries }: { profiles:
         <button type="button" className="primary-button" disabled={!!draft || saving} onClick={() => edit('')}>Zeitraumziel anlegen</button>
       </div>
       <p>Diese Tagesmengen gelten im gewählten Zeitraum für alle zum Zeitpunkt der Erfassung berechtigten Sales-Benutzer. Für ein einzelnes Tagesziel wähle dasselbe Start- und Enddatum.</p>
-      <p>Im aktiven Zeitraum ersetzen diese Regeln die persönlichen Ziele der erfassten Mitarbeiter. Danach gelten wieder deren persönliche Ziele. Eine Regel selbst enthält keinen Zeitplan.</p>
+      <p>Im aktiven Zeitraum ersetzen diese Regeln die persönlichen Ziele der erfassten Mitarbeiter. Danach gelten wieder deren persönliche Ziele. Aufgabenfilter und Verteilregeln enthalten selbst keinen Zeitplan.</p>
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert" className="teams-error">{error}</p>}
       {draft && <form className="goal-plan-fields" onSubmit={event => void save(event)}>
@@ -146,9 +146,9 @@ export function SalesTaskPlansPanel({ profiles, types, industries }: { profiles:
             <input id="plan-end" type="date" required min={draft.start > today ? draft.start : today} value={draft.end} onChange={event => setDraft({ ...draft, end: event.target.value })} />
           </>}
           {profiles.length > 0 && <>
-            <label htmlFor="plan-profile">Profil als Vorlage wählen</label>
+            <label htmlFor="plan-profile">Verteilregel als Vorlage wählen</label>
             <select id="plan-profile" value={chosenProfile} onChange={event => setChosenProfile(event.target.value)}>
-              <option value="">Profil auswählen</option>
+              <option value="">Verteilregel auswählen</option>
               {profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
             </select>
             <button type="button" className="secondary-button" disabled={!chosenProfile} onClick={() => {

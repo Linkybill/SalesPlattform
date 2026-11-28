@@ -1,5 +1,40 @@
 # Projektkontext
 
+## Aufgabenfilter und Verteilregeln getrennt (28.11.2026, neuer Stand)
+
+Dieser Abschnitt ersetzt die vorherige Vermischung von Aufgabenerzeugung und
+Zuordnung vorhandener Vorgänge. Aktive **Aufgabenfilter** erzeugen Aufgaben aus
+Kunden, Leads, Deals oder Verträgen, auch wenn keine Verteilregel zugewiesen ist.
+CRM-Quellen Kunde/Deal/Lead lassen sich je Bedingung über denselben Kunden
+kombinieren. Vertragsende ist über `contractEnd / withinDays` filterbar.
+**Verteilregeln** (vorher Zielprofile) enthalten ausgewählte Filter mit einer
+Aufgabenanzahl je Tag. Die Oberfläche bietet einen Filterselektor mit Mengen;
+gespeichert werden stabile Codes, angezeigt werden `displayName` und Beschreibung.
+Zeitraumziele übersteuern persönliche Ziele; Bestandskunden werden weiterhin
+direkt über das eindeutige CRM-Kundenbesitzermapping zugewiesen.
+
+Der bestehende Shared-Job führt alle 15 Minuten zuerst die mengenunabhängige
+Erzeugung und dann die Verteilung aus. Der Abgleich nach Filter-/Besitzeränderungen
+führt ebenfalls die Erzeugung aus. Keine neuen Zeitpläne oder direkten CRM-Schreibwege.
+Bekannte unveränderte Standarddefinitionen werden unter Tenant-Lock auf CRM-Filter
+umgestellt: Kaltakquise ohne dokumentierten Kontakt, Reaktivierung ab 90 Tagen,
+Vertragsverlängerung innerhalb der nächsten 90 Tage. Fristen sind editierbar.
+IDs, Mengenverweise, individuelle Namen/Prioritäten und historische Aufgaben bleiben.
+Die alte Wiedervorlagen-Definition und individuell geänderte Arbeitsvorgangsfilter
+bleiben deaktiviert sichtbar und lassen sich ausdrücklich als CRM-Filter neu definieren.
+Ihre Vorgangsbedingungen sind keine CRM-Erzeugungskriterien und werden nicht erfunden.
+Neue Speicherung/Aktivierung von `work-item` als Filterquelle wird serverseitig abgewiesen.
+
+KI: bestehende Filterwerkzeuge und Fachprompt korrigiert; zusätzlich
+`sales_list_distribution_rules` und `sales_prepare_distribution_rule` für
+wiederverwendbare Filter-/Mengen-Zuordnungen mit revisionsgebundener Bearbeitung
+und separater Bestätigung. Keine automatische Mitarbeiterzuweisung bei Regelanlage.
+Vorhandene API-Pfade und Speichermodelle bleiben kompatibel; keine Schemaänderung.
+Lokale Nachweise: 116 PostgreSQL-Prüfungen, 1.152 historische Bedingungsvergleiche,
+47 Profilprüfungen, MCP/HTTP/SignalR/KI inklusive Verteilregelbestätigung, zwei
+Browserabläufe sowie 16 Navigations-/URL-/Themetests erfolgreich.
+Rolloutnachweis wird in `09-deployment-und-betriebsstand.md` ergänzt.
+
 ## Rollout abgeschlossen (28.11.2026)
 
 Der nachfolgend beschriebene Regel-/Mappingstand läuft als Sales-Generation 27;

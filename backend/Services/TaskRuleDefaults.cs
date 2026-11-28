@@ -9,7 +9,7 @@ namespace SalesPlattform.Backend.Services;
 public static class TaskRuleDefaults
 {
     public sealed record Default(string Code, string Title, string Description, TaskRuleConfiguration Configuration);
-    public static IReadOnlyList<Default> Definitions { get; } = [
+    public static IReadOnlyList<Default> LegacyDefinitions { get; } = [
         new("DEFAULT-RENEWAL", "Verlängerungsgespräch",
             "Ordnet Vertragsvorgänge aus R-06 ohne anderen offenen Folgeschritt der Vertragsverlängerung zu. Aktive, nicht abgelaufene Verträge werden bereits vor Fälligkeit berücksichtigt.",
             new("work-item", "renewal-conversation", "Verlängerungsgespräch", 100,
@@ -31,6 +31,20 @@ public static class TaskRuleDefaults
                         new("workType", "eq", type), new("requiresApproval", "eq", "false"), new("otherStep", "eq", "false") })).ToArray()))
     ];
 
+    // Stable codes retain profile quantities, navigation links and historical assignments.
+    public static IReadOnlyList<Default> Definitions { get; } = [
+        new("DEFAULT-RENEWAL", "Verlängerungsgespräch",
+            "Erzeugt eine Aufgabe für aktive Verträge von Bestandskunden, deren Vertragsende in den nächsten 90 Tagen liegt. Die Aufgabe geht an den zugeordneten CRM-Kundenbesitzer. Die Frist ist im Filter editierbar.",
+            new("contract", "renewal-conversation", "Verlängerungsgespräch", 100, [[new("contractEnd", "withinDays", "90")]])),
+        new("DEFAULT-REACTIVATION", "Lead-Reaktivierungsanruf",
+            "Erzeugt eine Aufgabe für aktive Leads mit Telefonnummer, deren letzter dokumentierter Kontakt mindestens 90 Tage zurückliegt. Kunden mit gewonnenem Deal sind ausgeschlossen. Die Kontaktpause ist im Filter editierbar.",
+            new("lead", "lead-reactivation-call", "Lead-Reaktivierungsanruf", 90, [[new("lastContact", "olderThan", "90"), new("phone", "present", "")]])),
+        new("DEFAULT-COLD-CALL", "Kaltakquise-Anruf",
+            "Erzeugt eine Aufgabe für aktive Leads mit Telefonnummer ohne dokumentierten letzten Kontakt. Kunden mit gewonnenem Deal sind ausgeschlossen. Ein vorhandener Arbeitsvorgang ist keine Voraussetzung.",
+            new("lead", "cold-call", "Kaltakquise-Anruf", 80, [[new("lastContact", "missing", ""), new("phone", "present", "")]])),
+        LegacyDefinitions.Single(d => d.Code == "DEFAULT-FOLLOW-UP")
+    ];
+
     // Callers share the tenant planning lock. Never overwrite an operator's changes.
     public static async Task EnsureAsync(SalesPlattformDbContext db, CancellationToken ct)
     {
@@ -40,12 +54,36 @@ public static class TaskRuleDefaults
             db.SalesRuleDefinitions.Add(new SalesRuleDefinition {
                 Id = new Guid(MD5.HashData(Encoding.UTF8.GetBytes($"{db.CurrentTenantId}:task-default:{definition.Code}"))),
                 TenantId = db.CurrentTenantId, Code = definition.Code, Name = definition.Title, Description = definition.Description,
-                AutomationMode = TaskRuleEngine.Mode, IsEnabled = true, Version = 1,
+                AutomationMode = TaskRuleEngine.Mode, IsEnabled = definition.Configuration.Source != "work-item", Version = 1,
                 ParametersJson = JsonSerializer.Serialize(definition.Configuration), UpdatedAt = DateTimeOffset.UtcNow, UpdatedBy = "system:task-rule-defaults"
             });
         // Upgrade legacy JSON shape without replacing the operator's filters or active state.
         foreach (var rule in await db.SalesRuleDefinitions.Where(r => r.AutomationMode == TaskRuleEngine.Mode).ToArrayAsync(ct))
         {
+            var current = TaskRuleEngine.Read(rule);
+            if (current.Source == "work-item")
+            {
+                var legacy = LegacyDefinitions.FirstOrDefault(d => d.Code == rule.Code);
+                var replacement = Definitions.FirstOrDefault(d => d.Code == rule.Code && d.Configuration.Source != "work-item");
+                // Only translate known, unchanged filters. Individual filter edits stay available for manual conversion.
+                if (replacement is not null && legacy is not null
+                    && current.Scope == legacy.Configuration.Scope
+                    && JsonSerializer.Serialize(current.Groups) == JsonSerializer.Serialize(legacy.Configuration.Groups))
+                {
+                    rule.ParametersJson = JsonSerializer.Serialize(replacement.Configuration with { Priority = current.Priority });
+                    if (rule.Description == legacy.Description) rule.Description = replacement.Description;
+                    rule.Version++;
+                    rule.UpdatedAt = DateTimeOffset.UtcNow;
+                    rule.UpdatedBy = "system:task-filter-generation";
+                }
+                else if (rule.IsEnabled)
+                {
+                    rule.IsEnabled = false;
+                    rule.Version++;
+                    rule.UpdatedAt = DateTimeOffset.UtcNow;
+                    rule.UpdatedBy = "system:legacy-filter-disabled";
+                }
+            }
             using var json = JsonDocument.Parse(rule.ParametersJson!);
             if (!json.RootElement.EnumerateObject().Any(p => p.Name.Equals("category", StringComparison.OrdinalIgnoreCase)
                 || p.Name.Equals("taskTitle", StringComparison.OrdinalIgnoreCase))) continue;

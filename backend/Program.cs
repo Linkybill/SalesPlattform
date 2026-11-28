@@ -29,8 +29,8 @@ builder.Services
         DefaultCronExpression: "* * * * *", AllowManualStart: true, ComponentKey: "backend"))
     .AddJob<DistributeSalesTasksJob>(new PlatformJobDefinition(
         Key: "sales-task-distribution",
-        Name: "Vertriebsaufgaben verteilen",
-        Description: "Füllt die Tagesziele mit passenden Aufgaben aus der aktuellen Sales-Arbeitsliste auf.",
+        Name: "Aufgaben erzeugen und verteilen",
+        Description: "Erzeugt zuerst Aufgaben aus allen aktiven CRM-Filtern, unabhängig von Verteilregeln. Weist Bestandskundenaufgaben dem CRM-Verantwortlichen zu und verteilt den Akquisebestand nach wirksamen Filtermengen.",
         ScheduleMode: PlatformJobScheduleMode.Fixed,
         DefaultCronExpression: "*/15 * * * *",
         AllowManualStart: true,

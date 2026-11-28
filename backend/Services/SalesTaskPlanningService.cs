@@ -289,6 +289,9 @@ public sealed partial class SalesTaskPlanningService(PlatformTenantDbContextFact
     public static async Task<int> DistributeToDatabaseAsync(SalesPlattformDbContext db, DateTimeOffset now, CancellationToken ct)
     {
         await TaskRuleDefaults.EnsureAsync(db, ct);
+        // Phase 1: create the pool from all active CRM filters, independently of plans.
+        await TaskRuleEngine.MaterializeAsync(db, now, ct);
+        // Phase 2: route customer work directly and distribute acquisition work by quantities.
         var careAdded = await GenerateCustomerTasksAsync(db, now, ct);
         var today = LocalDay(now);
         var plans = await db.SalesTaskGoalPlans.AsNoTracking().Where(p => p.DeactivatedAt == null && (p.MembershipId != null
@@ -309,7 +312,6 @@ public sealed partial class SalesTaskPlanningService(PlatformTenantDbContextFact
             && g.DailyTarget > previousByRecipient[(r.Member, rule.Code)].Count())))
             .OrderByDescending(r => TaskRuleEngine.Read(r).Priority).ThenBy(r => r.Id).ToArray();
         var codes = rules.Select(r => r.Code).ToHashSet();
-        await TaskRuleEngine.MaterializeAsync(db, now, ct, codes);
         var candidates = await CandidatesAsync(db, now, ct, allowedRules: codes);
         var added = careAdded;
         foreach (var rule in rules)
@@ -357,7 +359,6 @@ public sealed partial class SalesTaskPlanningService(PlatformTenantDbContextFact
         await TaskRuleDefaults.EnsureAsync(db, ct);
         var definitions = await db.SalesRuleDefinitions.AsNoTracking().Where(r => r.AutomationMode == TaskRuleEngine.Mode && r.IsEnabled).ToArrayAsync(ct);
         var codes = definitions.Where(r => TaskRuleEngine.Read(r).Scope == "customer").Select(r => r.Code).ToHashSet();
-        await TaskRuleEngine.MaterializeAsync(db, now, ct, codes);
         var candidates = await CandidatesAsync(db, now, ct, allowedRules: codes);
         var today = LocalDay(now);
         var used = (await db.SalesTaskAssignments.Where(a => a.AssignedOn == today)
@@ -480,9 +481,8 @@ public sealed partial class SalesTaskPlanningService(PlatformTenantDbContextFact
             var configuration = TaskRuleEngine.Read(definition);
             if (configuration.Source == "work-item")
             {
-                var matches = await TaskRuleEngine.MatchWorkRowsAsync(db, configuration, rows, now, ct);
-                foreach (var e in evaluated.Where(e => !e.Work.WorkItemType.StartsWith(TaskRuleEngine.WorkTypePrefix) && matches.ContainsKey(e.Work.Id)))
-                    results.Add(new Candidate(e.Work, e.Target.TargetType, e.Target.TargetId, definition.Code, e.Industry, definition.Code));
+                // Historical selectors are retained for inspection, never distributed as generators.
+                continue;
             }
             else
             {

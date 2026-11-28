@@ -17,8 +17,8 @@ public static class TaskRuleGoals
     {
         var rules = await db.SalesRuleDefinitions.AsNoTracking()
             .Where(r => r.AutomationMode == TaskRuleEngine.Mode).ToArrayAsync(ct);
-        return rules.Where(r => TaskRuleEngine.Read(r).Scope == "acquisition").Select(r => new TaskGoalType(r.Code, r.Name + (r.IsEnabled ? "" : " (inaktiv)"), r.Description))
-            .Concat(TaskRuleDefaults.Definitions.Where(d => d.Configuration.Scope == "acquisition" && !rules.Any(r => r.Code == d.Code))
+        return rules.Where(r => TaskRuleEngine.Read(r).Scope == "acquisition" && TaskRuleEngine.Read(r).Source != "work-item").Select(r => new TaskGoalType(r.Code, r.Name + (r.IsEnabled ? "" : " (inaktiv)"), r.Description))
+            .Concat(TaskRuleDefaults.Definitions.Where(d => d.Configuration.Scope == "acquisition" && d.Configuration.Source != "work-item" && !rules.Any(r => r.Code == d.Code))
                 .Select(d => new TaskGoalType(d.Code, d.Title, d.Description))).OrderBy(r => r.Name).ToArray();
     }
 

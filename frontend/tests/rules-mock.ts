@@ -1,6 +1,6 @@
 const rules: Record<string, unknown>[] = []
 if (location.search.includes('defaults')) rules.push({ id: 'rule-1', code: 'DEFAULT-FOLLOW-UP', displayName: 'Wiedervorlage bearbeiten', description: 'Bestehende Folgeschritte ohne Freigabe zuordnen.' + ' Eine lange fachliche Beschreibung muss vollständig umbrechen und die Aktionen sichtbar lassen.'.repeat(12),
-  version: 1, enabled: true, configuration: { source: 'work-item', scope: 'acquisition', priority: 70,
+  version: 1, enabled: false, configuration: { source: 'work-item', scope: 'acquisition', priority: 70,
     groups: [[{ field: 'previousStep', operator: 'eq', value: 'true' }, { field: 'requiresApproval', operator: 'eq', value: 'false' }]] } })
 const context = {
   activeTenantId: 'tenant', activeTenant: { isTenantAdmin: !location.search.includes('reader') }, user: { email: 'admin@example.test' },

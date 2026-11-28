@@ -1,5 +1,19 @@
 # Offene Punkte, Entscheidungen und Status
 
+## Aufgabenfilter erzeugen, Verteilregeln verteilen (28.11.2026)
+
+Verbindliche Korrektur: Aktive Aufgabenfilter erzeugen aus CRM-Datensätzen einen
+Aufgabenbestand, auch ohne Mitarbeiterziel oder aktiven Zeitraum. Verteilregeln
+(bisher Zielprofile) referenzieren diese Filter über stabile Codes mit einer Menge
+je Filter. Der Anzeigename dient der Auswahl und der Navigation, nicht als Schlüssel.
+Zeitraumzuweisungen haben weiterhin Vorrang vor persönlichen Zuweisungen.
+Bestandskundenfilter weisen über das eindeutige CRM-Besitzermapping zu und sind
+von der mengenbasierten Verteilung ausgeschlossen. Datenquellen bleiben kombinierbar.
+Neue Filter dürfen keine vorhandenen Arbeitsvorgänge als Erzeugungsquelle verwenden.
+Historische Vorgänge und Zuweisungen werden erhalten. Nicht eindeutig in CRM-Filter
+übersetzbare Altdefinitionen bleiben als deaktivierte Definition sichtbar; ihre
+fachliche Bedeutung darf bei der Umstellung nicht erfunden werden.
+
 ## Eindeutige Zuordnung ist der Aufgabenempfänger (28.11.2026)
 
 Aus der letzten Vorgabe ein CRM-Benutzer → genau ein Plattformbenutzer folgt:

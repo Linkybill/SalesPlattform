@@ -45,14 +45,14 @@ export const salesRoutes: readonly UserAuthorisationRoute[] = [
   {
     id: 'task-goal-profiles',
     route: `${applicationRouteBase === '/' ? '' : applicationRouteBase}/task-goal-profiles`,
-    title: 'Zielprofile',
+    title: 'Verteilregeln',
     icon: <WorklistIcon />,
     visibleForRoles: ['sales-user', 'sales-manager', 'sales-management', 'sales-backoffice'],
   },
   {
     id: 'task-rules',
     route: `${applicationRouteBase === '/' ? '' : applicationRouteBase}/task-rules`,
-    title: 'Aufgabenregeln',
+    title: 'Aufgabenfilter',
     icon: <WorklistIcon />,
     visibleForRoles: ['sales-user', 'sales-manager', 'sales-management', 'sales-backoffice'],
     tenantAdminOnly: true,

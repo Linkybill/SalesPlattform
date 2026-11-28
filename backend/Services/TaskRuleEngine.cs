@@ -13,10 +13,10 @@ public sealed record TaskRuleCondition(
     [property: Description("Exakter Feldkey aus sales_rule_options, z. B. lastContact. Keine CRM-Feldnamen erfinden; nicht beim Benutzer abfragen.")] string Field,
     [property: Description("Zum Feld passender Operator aus sales_rule_options; aus der fachlichen Bedingung ableiten.")] string Operator,
     [property: Description("Bedingungswert; Kontaktalter als Tage, Pipeline/Stufen-IDs aus dem Werkzeugkatalog.")] string Value,
-    [property: Description("Filterquelle: target (Aufgabenziel), customer (zugehöriger Kunde), deal oder lead (verknüpft über denselben Kunden). Bedingungen derselben Quelle in einer UND-Gruppe treffen denselben Datensatz.")] string Entity = "target");
+    [property: Description("Filterquelle: target (ausgewählter CRM-Datensatz), customer (zugehöriger Kunde), deal oder lead (verknüpft über denselben Kunden). Bedingungen derselben Quelle in einer UND-Gruppe treffen denselben Datensatz.")] string Entity = "target");
 [method: JsonConstructor]
 public sealed record TaskRuleConfiguration(
-    [property: Description("Aufgabenziel: customer, deal, lead oder work-item. Filterdatenquellen werden je Bedingung über entity kombiniert.")] string Source,
+    [property: Description("CRM-Datenquelle für neue Aufgaben: customer, deal, lead oder contract. Filterdatenquellen werden je Bedingung über entity kombiniert.")] string Source,
     [property: Description("customer = Bestandskunden mit mindestens einem gewonnenen Deal; acquisition = alle anderen. Dieser feste Filter ist nicht überschreibbar.")] string Scope,
     [property: Description("Technische Priorität als Ganzzahl von 0 bis 100, nicht 1 bis 5.")] int Priority,
     [property: Description("Fachliche Bedingungen selbst in ODER-Gruppen aus UND-Bedingungen übersetzen; Benutzer nicht nach groups oder JSON fragen.")] TaskRuleCondition[][] Groups)
@@ -46,6 +46,7 @@ public sealed class TaskRuleRow
     public string? Industry { get; init; }
     public string Status { get; init; } = "";
     public DateTimeOffset? LastContactAt { get; init; }
+    public DateTimeOffset? EndAt { get; init; }
     public string? Phone { get; init; }
     public string TargetType { get; init; } = "";
     public string WorkType { get; init; } = "";
@@ -82,8 +83,8 @@ public static partial class TaskRuleEngine
     public static void Validate(TaskRuleConfiguration config)
     {
         if (config is null) throw new ArgumentException("Die Regeldefinition fehlt.");
-        if (config.Source is not ("customer" or "deal" or "lead" or "work-item"))
-            throw new ArgumentException("source muss customer, deal, lead oder work-item sein.");
+        if (config.Source is not ("customer" or "deal" or "lead" or "contract" or "work-item"))
+            throw new ArgumentException("source muss customer, deal, lead oder contract sein.");
         if (config.Scope is not ("customer" or "acquisition"))
             throw new ArgumentException("scope muss customer (Bestand) oder acquisition (Rest) sein.");
         if (config.Priority is < 0 or > 100)
@@ -106,6 +107,8 @@ public static partial class TaskRuleEngine
                 "lastContact" => c.Operator is "missing" or "present"
                     || c.Operator == "olderThan" && int.TryParse(c.Value, out var days) && days is >= 1 and <= 36500,
                 "phone" => filterSource is "lead" or "work-item" && c.Operator is "present" or "missing",
+                "contractEnd" => filterSource == "contract" && c.Operator == "withinDays"
+                    && int.TryParse(c.Value, out var horizon) && horizon is >= 1 and <= 36500,
                 "workType" or "sourceRule" or "targetType" => filterSource == "work-item" && c.Operator is "eq" or "neq" && !string.IsNullOrWhiteSpace(c.Value),
                 "otherStep" or "previousStep" or "requiresApproval" => filterSource == "work-item" && c.Operator == "eq" && c.Value is "true" or "false",
                 _ => false
@@ -117,6 +120,7 @@ public static partial class TaskRuleEngine
     public static async Task ValidateReferencesAsync(SalesPlattformDbContext db, TaskRuleConfiguration config, CancellationToken ct)
     {
         Validate(config);
+        if (config.Source == "work-item") throw new ArgumentException("Aufgabenfilter müssen CRM-Daten auswählen und neue Aufgaben erzeugen. Alte Arbeitsvorgangsfilter können nicht mehr gespeichert oder aktiviert werden. Bitte Kunde, Lead, Deal oder Vertrag und passende CRM-Bedingungen wählen.");
         foreach (var c in config.Groups.SelectMany(g => g).Where(c => c.Field is "pipeline" or "stage"))
         {
             var id = Guid.Parse(c.Value);
@@ -151,6 +155,13 @@ public static partial class TaskRuleEngine
                     PipelineId = d.PipelineId, StageId = d.PipelineStageId, Pipeline = d.Pipeline == null ? null : d.Pipeline.Name,
                     Stage = d.PipelineStage == null ? null : d.PipelineStage.Name, Industry = d.Customer == null ? null : d.Customer.Industry, Status = d.Status,
                     LastContactAt = d.Customer == null ? null : d.Customer.LastContactAt });
+        else if (source == "contract")
+            rows = db.SalesContracts.AsNoTracking().Where(c => c.IsActive && c.SourceDeletedAt == null
+                && !ExcludedStatuses.Contains(c.Status.Trim().ToLower().Replace("_", " "))
+                && c.Customer != null && c.Customer.IsActive && c.Customer.SourceDeletedAt == null)
+                .Select(c => new TaskRuleRow { Id = c.Id, CustomerId = c.CustomerId,
+                    Name = c.ContractNumber ?? c.Customer!.Name, OwnerId = c.Customer!.OwnerId,
+                    Status = c.Status, Industry = c.Customer.Industry, LastContactAt = c.Customer.LastContactAt, EndAt = c.EndAt });
         else
             rows = db.SalesLeads.AsNoTracking().Where(l => l.IsActive && l.SourceDeletedAt == null
                 && !ExcludedStatuses.Contains(l.Status.Trim().ToLower().Replace("_", " "))
@@ -184,6 +195,11 @@ public static partial class TaskRuleEngine
     {
         var value = c.Value.Trim().ToLowerInvariant();
         var equal = c.Operator == "eq";
+        if (c.Field == "contractEnd")
+        {
+            var until = now.AddDays(int.Parse(c.Value));
+            return r => r.EndAt != null && r.EndAt >= now && r.EndAt <= until;
+        }
         if (c.Field == "workType") return r => equal ? r.WorkType.ToLower() == value : r.WorkType.ToLower() != value;
         if (c.Field == "sourceRule") return r => equal ? r.SourceRule.ToLower() == value : r.SourceRule.ToLower() != value;
         if (c.Field == "targetType") return r => equal ? r.TargetType.ToLower() == value : r.TargetType.ToLower() != value;
@@ -230,7 +246,7 @@ public static partial class TaskRuleEngine
             .Where(w => w.WorkItemType.StartsWith(WorkTypePrefix)
                 && (w.Status == "open" || w.Status == "scheduled" || w.Status == "snoozed")).ToArrayAsync(ct);
         var assigned = await db.SalesTaskAssignments.Select(a => a.WorkItemId).ToHashSetAsync(ct);
-        foreach (var source in new[] { "lead", "deal", "customer" })
+        foreach (var source in new[] { "lead", "deal", "customer", "contract" })
         {
             var targetIds = existing.SelectMany(w => w.Relations).Where(r => r.RelationRole == "primary" && r.TargetType == source)
                 .Select(r => r.TargetId).ToArray();
@@ -258,7 +274,7 @@ public static partial class TaskRuleEngine
         await db.SaveChangesAsync(ct);
         var created = 0;
         var precedingRules = new List<TaskRuleConfiguration>();
-        foreach (var rule in rules.Where(r => r.IsEnabled && Read(r).Source != "work-item" && applicableRules?.Contains(r.Code) == true).OrderByDescending(r => Read(r).Priority).ThenBy(r => r.Id))
+        foreach (var rule in rules.Where(r => r.IsEnabled && Read(r).Source != "work-item" && (applicableRules == null || applicableRules.Contains(r.Code))).OrderByDescending(r => Read(r).Priority).ThenBy(r => r.Id))
         {
             var config = Read(rule);
             var available = Available(db, rule, config, now);

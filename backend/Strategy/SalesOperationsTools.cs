@@ -27,9 +27,9 @@ internal sealed partial class SalesOperationsTools(IHttpContextAccessor accessor
     private const string UsersInfo = "Sucht aktive Sales-Benutzer mit firstName, lastName oder beiden Feldern. Liefert Benutzerobjekte mit id, firstName, lastName und email. Suche selbst, sobald ein Name genannt wird.";
     private const string TasksInfo = "Listet offene Sales-Aufgaben, optional mit CRM-erledigten Aufgaben (includeCompleted). Ohne Filter zeigt es die eigenen. Setze onlyUnassigned=true für ausschließlich unverteilte Aufgaben.";
     private const string UserTasksInfo = "Listet Aufgaben eines aktiven Sales-Benutzers. Nutze entweder userId aus sales_find_users oder direkt firstName und lastName. Bei mehreren Benutzern wird die Auswahl zurückgegeben.";
-    private const string PlanOptionsInfo = "Liefert heutiges Datum in Europe/Berlin sowie Regelcodes, Titel und Branchen für Tagesprofile. taskTypes.key ist der Regelcode für goals.taskType.";
+    private const string PlanOptionsInfo = "Liefert heutiges Datum in Europe/Berlin sowie Filtercodes, Anzeigenamen und Branchen für Verteilregeln. taskTypes.key ist der stabile Filtercode für goals.taskType.";
     private const string AssignmentInfo = "Bereitet die Zuweisung konkret ausgewählter Aufgaben an einen aktiven Sales-Benutzer vor. Erst eine Bestätigung speichert die Änderung.";
-    private const string DailyPlanInfo = "Bereitet ein mandantenweites Tagesprofil für heute vor. In goals.taskType den Regelcode aus sales_daily_plan_options und eine Tagesmenge je ausgewählter Regel angeben. Nur enthaltene aktive Regeln mit positiver Menge werden angewendet. Erst eine Bestätigung speichert das Profil.";
+    private const string DailyPlanInfo = "Bereitet ein mandantenweites Tagesprofil für heute vor. In goals.taskType den Filtercode aus sales_daily_plan_options und eine Tagesmenge je ausgewähltem Aufgabenfilter angeben. Verteilt bereits durch aktive Filter erzeugte Aufgaben; die Erzeugung ist unabhängig von diesen Mengen. Erst eine Bestätigung speichert das Profil.";
     private readonly ITimeLimitedDataProtector approvals = dataProtection.CreateProtector("sales-chat-approval-v1").ToTimeLimitedDataProtector();
     private HttpContext Http => accessor.HttpContext is { } http && SalesStrategyEndpoints.HasVerifiedTenant(http)
         ? http : throw new UnauthorizedAccessException();
@@ -46,7 +46,11 @@ internal sealed partial class SalesOperationsTools(IHttpContextAccessor accessor
             Capture(changes, await PrepareAssignmentAsync(workItemIds, recipientId, ct)), Assignment, AssignmentInfo),
         AIFunctionFactory.Create(async (string name, DailyTaskGoal[] goals, string[]? industries, CancellationToken ct) =>
             Capture(changes, await PrepareDailyPlanAsync(name, goals, industries, ct)), DailyPlan, DailyPlanInfo),
-        .. AsRuleTools(changes)
+        .. AsRuleTools(changes),
+        AIFunctionFactory.Create(ListDistributionRulesAsync, "sales_list_distribution_rules", "Listet wiederverwendbare Verteilregeln mit Revision, stabilen Filtercodes und Aufgabenanzahl je Filter. Keine Schreibwirkung."),
+        AIFunctionFactory.Create(async (string name, DailyTaskGoal[] filters, CancellationToken ct, Guid? id = null, Guid? revision = null) =>
+            Capture(changes, await PrepareDistributionRuleAsync(name, filters, ct, id, revision)), "sales_prepare_distribution_rule",
+            "Bereitet eine wiederverwendbare Verteilregel vor: Name und filters mit taskType=Filtercode aus sales_daily_plan_options und dailyTarget=Aufgabenanzahl pro Tag. Ändern mit id/revision aus sales_list_distribution_rules. Erst Bestätigung speichert. Keine Aufgaben erzeugen und keine Mitarbeiter- oder Zeitraumzuweisung vornehmen.")
     ];
 
     private static SalesPreparedChange Capture(List<SalesPreparedChange> changes, SalesPreparedChange draft)
@@ -170,6 +174,11 @@ internal sealed partial class SalesOperationsTools(IHttpContextAccessor accessor
         if (change is null || change.Tenant != CurrentTenant() || change.Subject != Subject())
             throw new UnauthorizedAccessException();
         if (change.Rule is { } rule) return await ApplyRuleAsync(rule, cancellationToken);
+        if (change.Distribution is { } distribution)
+        {
+            var saved = await profiles.SaveAsync(distribution.Id, distribution.Input, User, cancellationToken, distribution.CreationId);
+            return new { saved.Id, saved.Revision, message = $"Verteilregel „{saved.Name}“ gespeichert. Mitarbeiter- oder Zeitraumzuweisung erfolgt separat." };
+        }
         if (change.Plan is { } plan)
         {
             var saved = await planning.SaveAsync(null, plan, User, cancellationToken);
@@ -199,7 +208,36 @@ internal sealed partial class SalesOperationsTools(IHttpContextAccessor accessor
     private string Subject() => User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier)
         ?? throw new UnauthorizedAccessException();
 
-    private sealed record Change(Guid Tenant, string Subject, Guid? Recipient, SalesTaskMatch[]? Tasks, SaveSalesTaskPlan? Plan, RuleChange? Rule = null);
+    [McpServerTool(Name = "sales_list_distribution_rules", ReadOnly = true), Description("Listet wiederverwendbare Verteilregeln mit IDs, Revisionen und Mengen je Aufgabenfilter.")]
+    public async Task<TaskGoalProfileDto[]> ListDistributionRulesAsync(CancellationToken cancellationToken)
+    {
+        await teams.UsersAsync(User, cancellationToken);
+        return await profiles.ListAsync(cancellationToken);
+    }
+
+    [McpServerTool(Name = "sales_prepare_distribution_rule", ReadOnly = true, UseStructuredContent = true),
+     Description("Bereitet eine Verteilregel mit Name und Mengen je Filtercode vor. filters: taskType=Filtercode, dailyTarget=Anzahl. Für Änderungen id und revision laden. Erst Bestätigung speichert; keine Zuweisung und keine Aufgabenerzeugung.")]
+    public async Task<SalesPreparedChange> PrepareDistributionRuleAsync(string name, DailyTaskGoal[] filters,
+        CancellationToken cancellationToken, Guid? id = null, Guid? revision = null)
+    {
+        await teams.UsersAsync(User, cancellationToken);
+        if (filters is null || filters.Any(f => f is null)) throw new McpException("Bitte Aufgabenfilter mit Mengen auswählen.");
+        var existing = id is null ? null : (await profiles.ListAsync(cancellationToken)).SingleOrDefault(p => p.Id == id)
+            ?? throw new McpException("Verteilregel nicht gefunden.");
+        if (existing is not null && existing.Revision != revision) throw new McpException("Die Verteilregel wurde geändert. Bitte erneut laden.");
+        var input = new SaveTaskGoalProfileRequest(name, null,
+            filters?.Select(f => new TaskGoalItemDto(f.TaskType, null, null, f.DailyTarget, null)).ToArray()!, revision, existing?.Industries ?? []);
+        TaskGoalProfileService.Validate(input);
+        var catalog = await profiles.RulesAsync(cancellationToken);
+        if (input.Items.Any(i => !catalog.Any(c => c.Key == i.TaskType))) throw new McpException("Nur vorhandene Akquise-Aufgabenfilter aus sales_daily_plan_options verwenden.");
+        return Prepare(id is null ? "Verteilregel anlegen" : "Verteilregel bearbeiten",
+            [name, .. input.Items.Select(i => $"{catalog.Single(c => c.Key == i.TaskType).Name}: {i.DailyTarget} Aufgaben pro Tag"),
+                "Speichert eine Vorlage. Aufgaben entstehen unabhängig davon durch aktive Filter. Mitarbeiter- oder Zeitraumzuweisungen werden nicht geändert."],
+            new Change(CurrentTenant(), Subject(), null, null, null, Distribution: new(id, input, id is null ? Guid.NewGuid() : null)));
+    }
+
+    private sealed record DistributionChange(Guid? Id, SaveTaskGoalProfileRequest Input, Guid? CreationId);
+    private sealed record Change(Guid Tenant, string Subject, Guid? Recipient, SalesTaskMatch[]? Tasks, SaveSalesTaskPlan? Plan, RuleChange? Rule = null, DistributionChange? Distribution = null);
 }
 
 internal sealed record SalesUserTaskResult(SalesTeamUser[] Users, SalesTaskMatch[] Tasks);

@@ -27,10 +27,10 @@ internal static class SalesChatDomain
         Fehlende eindeutige Zuordnung bleibt ohne Empfänger. Erledigte Aufgaben und
         CRM-Besitzer werden nicht verändert. Unstrukturierte Vorgänge ohne Aufgabenzuweisung werden nicht übernommen.
         Ein Arbeitsvorgang (work-item) ist eine konkrete vorhandene Aufgabe mit Ziel, Status und Herkunft.
-        R-01 bis R-18 erzeugen bestehende Workflow-Vorgänge; neue Auswahlregeln ersetzen diese Abläufe nicht.
+        R-01 bis R-18 erzeugen bestehende Workflow-Vorgänge; alte Aufgaben werden nicht als Voraussetzung für neue Aufgabenfilter verwendet.
 
-        REGEL, PROFIL, ZEITRAUM, ZUWEISUNG
-        Eine Regel ist zugleich die Kategorie: stabile ID/Code, displayName, Beschreibung, Definition,
+        AUFGABENFILTER, VERTEILREGEL, ZEITRAUM, ZUWEISUNG
+        Ein Aufgabenfilter erzeugt Aufgaben aus CRM-Daten und ist zugleich deren Kategorie: stabile ID/Code, displayName, Beschreibung, Definition,
         technische Priorität 0–100, Version und Aktivstatus. Es gibt keine separat wählbare Kategorie,
         keinen zweiten Titel für Aufgaben oder Navigation. displayName reicht.
         Harte Trennung: scope customer für Bestandskunden mit mindestens einem nicht gelöschten Deal
@@ -38,27 +38,34 @@ internal static class SalesChatDomain
         Diese Voraussetzungen gelten außerhalb aller editierbaren ODER-Gruppen. Bestandskundenregeln
         erzeugen automatisch Aufgaben und weisen sie über das eindeutige CRM-Kundenbesitzer-Mapping zu,
         unabhängig von Profilen oder Mengen. Fehlendes Mapping bleibt zur Klärung ohne Empfänger.
-        Ein Profil ist eine wiederverwendbare Vorlage mit Tagesmengen je Regel und optionalen Branchen.
+        Eine Verteilregel (bisher Profil) ist eine wiederverwendbare Vorlage mit Aufgabenanzahl je Aufgabenfilter und optionalen Branchen.
+        Die Zuordnung speichert stabile Filtercodes; in der Oberfläche stehen deren Anzeigenamen mit Zahlen.
         Profilübernahme in Mitarbeiter-/Zeitraumziele ist eine Kopie; spätere Profiländerungen ändern die
         Kopie nicht automatisch. Mitarbeiterziele gelten dauerhaft. Zeitraumziele gelten einschließlich
         Start-/Enddatum in Europe/Berlin und übersteuern nur ihre gespeicherte Mitarbeiterzielgruppe.
         Es gibt keine additive Auffüllung aus persönlichen Zielen während einer solchen Übersteuerung.
-        Für Akquise lösen nur wirksame Ziele mit positiver Regelmenge und aktiver Regel die Anwendung aus.
+        Alle aktiven Aufgabenfilter erzeugen Aufgaben unabhängig von Profilen, Zeiträumen und Mengen.
+        Erst die anschließende Verteilung von Akquiseaufgaben berücksichtigt wirksame Ziele mit positiver Filtermenge.
         Bereits heute zugewiesene Aufgaben zählen je Regel weiter. Meine Aufgaben zeigt die tatsächlich
-        zugewiesenen Aufgaben mit Regelname und Anzahl. Null Treffer ist ein mögliches korrektes Ergebnis.
+        zugewiesenen Aufgaben mit Filtername und Anzahl. Null Treffer ist ein mögliches korrektes Ergebnis.
         Teams gruppieren Mitarbeiter. Eine Regel hat keine Teamzuweisung. Das aktuelle KI-Planwerkzeug
+        sales_prepare_distribution_rule erstellt oder bearbeitet wiederverwendbare Verteilregeln aus
+        benannten Aufgabenfiltern und Zahlen. Vorher sales_daily_plan_options für Filtercodes und
+        sales_list_distribution_rules für vorhandene Vorlagen und Revisionen nutzen. Es weist niemandem
+        Aufgaben zu. sales_prepare_daily_plan ist dagegen eine Zeitraumzuweisung:
         erstellt ausschließlich ein mandantenweites Ziel für heute; keine Teampläne oder beliebigen Termine
         behaupten. Einzelzuweisung betrifft konkrete vorhandene Aufgaben und benötigt einen eigenen Auftrag.
 
         GRENZEN UND ARBEITSWEISE
-        source ist das Aufgabenziel: customer, deal, lead oder work-item. Pro Bedingung wählt entity
+        source ist die CRM-Datenquelle zur Aufgabenerzeugung: customer, deal, lead oder contract. Pro Bedingung wählt entity
         die Filterquelle target, customer, deal oder lead. Verknüpfung erfolgt über denselben Kunden.
         Zum Beispiel Ziel customer mit Kundenkontakt älter als 30 Tage UND verknüpftem Deal in Pipeline X.
         Alle Bedingungen derselben entity innerhalb einer Gruppe müssen am selben Datensatz zutreffen.
         Kunden ohne Verknüpfung erfüllen keine Bedingungen auf verwandte Daten. Nur erlaubte Felder und
         echte Pipeline-/Stufen-IDs aus sales_rule_options verwenden. Als Aufgabenziel deal sind abgeschlossene
         Deals ausgeschlossen; als verknüpfte Filterquelle deal dürfen gewonnene Deals geprüft werden.
-        work-item prüft vorhandene verfügbare Vorgänge; deren target-Kontaktalter bezieht sich auf den Lead.
+        work-item ist als Erzeugungsquelle nicht zulässig. Altdefinitionen werden deaktiviert erhalten.
+        contractEnd withinDays wählt aktive Verträge mit Vertragsende innerhalb der nächsten angegebenen Tage.
         Für den Kundenkontakt ausdrücklich entity customer verwenden.
         Regelbedingungen sind erlaubte Filter, kein frei ausführbares SQL. Gruppen sind ODER, darin UND.
         Fehlender Kontakt ist nicht automatisch überfällig. Regeln erzeugen je Regel/Ziel höchstens einen

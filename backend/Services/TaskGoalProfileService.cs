@@ -53,11 +53,11 @@ public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesP
         return values.Select(v => v.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    public async Task<TaskGoalProfileDto> SaveAsync(Guid? id, SaveTaskGoalProfileRequest request, ClaimsPrincipal user, CancellationToken ct)
+    public async Task<TaskGoalProfileDto> SaveAsync(Guid? id, SaveTaskGoalProfileRequest request, ClaimsPrincipal user, CancellationToken ct, Guid? creationId = null)
     {
         if (!await access.IsCurrentTenantAdminAsync(user, ct)) throw new UnauthorizedAccessException();
         await using var session = await factory.OpenAsync(ct);
-        return await SaveToDatabaseAsync(session.Context, id, request, ct);
+        return await SaveToDatabaseAsync(session.Context, id, request, ct, creationId);
     }
 
     public static void Validate(SaveTaskGoalProfileRequest request)
@@ -78,7 +78,7 @@ public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesP
     }
 
     public static async Task<TaskGoalProfileDto> SaveToDatabaseAsync(SalesPlattformDbContext db, Guid? id,
-        SaveTaskGoalProfileRequest request, CancellationToken ct)
+        SaveTaskGoalProfileRequest request, CancellationToken ct, Guid? creationId = null)
     {
         Validate(request);
         await TaskRuleGoals.ValidateAsync(db, request.Items.Select(i => new DailyTaskGoal(i.TaskType, i.DailyTarget)).ToArray(), ct);
@@ -93,7 +93,9 @@ public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesP
         else
         {
             if (request.Revision is not null) throw new ArgumentException("Ein neues Profil hat noch keinen Bearbeitungsstand.");
-            profile = new TaskGoalProfile { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, Name = request.Name.Trim() };
+            var newId = creationId ?? Guid.NewGuid();
+            if (await db.TaskGoalProfiles.AnyAsync(p => p.Id == newId, ct)) throw new TaskGoalProfileConflictException();
+            profile = new TaskGoalProfile { Id = newId, TenantId = db.CurrentTenantId, Name = request.Name.Trim() };
             db.TaskGoalProfiles.Add(profile);
         }
         profile.Name = request.Name.Trim();

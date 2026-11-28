@@ -45,6 +45,8 @@ public sealed class CustomerOwnershipService(PlatformTenantDbContextFactory<Sale
         }
         var routing = await mappings.RoutingAsync(db.CurrentTenantId, ct);
         var changed = await ReconcileAsync(db, routing, now, ct);
+        await TaskRuleDefaults.EnsureAsync(db, ct);
+        await TaskRuleEngine.MaterializeAsync(db, now, ct);
         await SalesTaskPlanningService.GenerateCustomerTasksAsync(db, now, ct);
         changed += await ReconcileAsync(db, routing, now, ct);
         // An import can request another pass during this run. Never acknowledge its newer revision.

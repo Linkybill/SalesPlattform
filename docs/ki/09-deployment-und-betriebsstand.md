@@ -1,5 +1,34 @@
 # Sales: Deployment- und Betriebsstand
 
+## Aufgabenfilter / Verteilregeln: Generation 28 (28.11.2026)
+
+Publikation `7ecf73f9-2a7c-4509-8c57-348af3a890be`, Working-Tree-Snapshot
+`13d0d3e521128433d1b6c4571fe91e93b03bfc4b`, Generation **28 / Current**.
+Die endgültigen Backend-/Frontendpods laufen bereit mit diesen Digests:
+
+- Backend: `sha256:1fc2d1470fd818ea6836facfab7ea0f7d9743e000d43e0cf597df791771f5d0e`
+- Frontend: `sha256:0899260bfb420cfe5d4090f619f4d5abb253473f1e8b9bba0a91ae32451d3230`
+
+Öffentliche Seite HTTP 200; ausgeliefertes Bundle `index-BsbspVCU.js` enthält
+Aufgabenfilter-Auswahl, Verteilregeln und CRM-Erzeugungseditor. Vorübergehendes
+503 beim Instanzwechsel ist beendet. Keine Schemaänderung und kein Plattform-
+oder Shared-Paket-Rollout. Fachliche Umstellung siehe Anfang von `00-projektkontext.md`.
+Für die sofortige Umstellung wurde nach Bereitschaft der neuen Pods die app-eigene
+Reconciliation-Revision für den vorhandenen Tenant erneuert, entsprechend
+`CustomerOwnershipService.RequestAsync`; keine Shared-Jobtabellen bearbeitet.
+Live-Datenbanknachweis um 21:37 Uhr Europe/Berlin: Kaltakquise/Reaktivierung
+aktiv mit Quelle `lead`, Verlängerung aktiv mit `contract`, historische
+Wiedervorlage inaktiv mit `work-item`. Reconciliation-Revision vollständig
+abgearbeitet, Jobstatus `succeeded`; 211 Aufgaben mit Herkunft
+`DEFAULT-COLD-CALL` erzeugt. Keine erfundene Aktivierung der alten Wiedervorlage.
+
+Backend-/Frontendbuild, Typecheck, 116 PostgreSQL-Prüfungen, 1.152 historische
+Bedingungsvergleiche, 47 Profilprüfungen, MCP/HTTP/SignalR/KI-Integration mit
+Verteilregelbestätigung und Replay-Schutz, zwei lokale Browserabläufe sowie
+16 Navigations-/URL-/Themetests bestanden. Bekannte Frontend-Bundlegrößenwarnung.
+Die Grenze aus Generation 27 bleibt: automatisierter angemeldeter Live-Browserstart
+wurde von der Freigabeprüfung blockiert; keine behauptete visuelle Live-Abnahme.
+
 ## Abschluss: Generation 27 live (28.11.2026)
 
 Veröffentlichung `ac8c895d-dce9-4028-b792-d553adbe0d50`, Arbeitsstand

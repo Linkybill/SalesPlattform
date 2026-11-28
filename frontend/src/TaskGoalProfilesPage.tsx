@@ -41,7 +41,7 @@ export function TaskGoalProfilesPage() {
       const [list, catalog, industryOptions] = await Promise.all(responses.map(r => r.json())) as [Profile[], TaskType[], string[]]
       if (!controller.signal.aborted) { setProfiles(list); setTypes(catalog); setIndustries(industryOptions) }
     } catch {
-      if (!controller.signal.aborted) setError('Die Aufgabenzielprofile konnten nicht geladen werden. Bitte erneut versuchen.')
+      if (!controller.signal.aborted) setError('Die Verteilregeln konnten nicht geladen werden. Bitte erneut versuchen.')
     } finally { if (!controller.signal.aborted) setLoading(false) }
   }, [authorizedFetch])
 
@@ -54,8 +54,8 @@ export function TaskGoalProfilesPage() {
     setNotice('')
     setFormError('')
     setDraft(profile ? { id: profile.id, revision: profile.revision, name: profile.name, industries: profile.industries,
-      items: [...profile.items.filter(i => types.some(t => t.key === i.taskType)), ...types.filter(t => !profile.items.some(i => i.taskType === t.key)).map(t => ({ taskType: t.key, dailyTarget: 0 }))] } : {
-      name: '', industries: [], items: types.map(t => ({ taskType: t.key, dailyTarget: 0 })),
+      items: profile.items.filter(i => i.dailyTarget > 0 && types.some(t => t.key === i.taskType)) } : {
+      name: '', industries: [], items: [],
     })
   }
 
@@ -75,13 +75,13 @@ export function TaskGoalProfilesPage() {
       })
       if (!response.ok) {
         const payload = await response.json().catch(() => null) as { message?: string } | null
-        throw new Error(payload?.message ?? 'Das Profil konnte nicht gespeichert werden.')
+        throw new Error(payload?.message ?? 'Die Verteilregel konnte nicht gespeichert werden.')
       }
       const saved = await response.json() as Profile
       setProfiles(current => [...current.filter(p => p.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name, 'de')))
       setDraft(null)
-      setNotice(`Profil „${saved.name}“ gespeichert.`)
-    } catch (reason) { setFormError(reason instanceof Error ? reason.message : 'Das Profil konnte nicht gespeichert werden.') }
+      setNotice(`Verteilregel „${saved.name}“ gespeichert.`)
+    } catch (reason) { setFormError(reason instanceof Error ? reason.message : 'Die Verteilregel konnte nicht gespeichert werden.') }
     finally { setSaving(false) }
   }
 
@@ -91,58 +91,64 @@ export function TaskGoalProfilesPage() {
 
   return <main className="sales-page teams-page goal-profiles-page">
     <section className="sales-panel">
-      <div className="teams-heading"><div><p className="sales-eyebrow">VERTRIEBSORGANISATION</p><h1>Aufgabenzielprofile</h1>
-        <p>Vorlagen mit Tagesmengen je Akquiseregel. Aktive Zeitraumziele haben Vorrang vor Mitarbeiterzielen. Bestandskundenaufgaben werden unabhängig davon direkt über das CRM-Mapping zugewiesen; frühere Bestandskundenmengen werden nicht mehr angewendet.</p></div>
-        {canManage && !draft && <button type="button" className="primary-button" disabled={loading || !!error || !types.length} onClick={() => edit()}>Profil anlegen</button>}
+      <div className="teams-heading"><div><p className="sales-eyebrow">VERTRIEBSORGANISATION</p><h1>Verteilregeln</h1>
+        <p>Eine Verteilregel ordnet Aufgabenfilter einer Aufgabenanzahl pro Tag zu. Die Aufgaben entstehen bereits vorher durch aktive Filter. Aktive Zeitraumziele haben Vorrang vor Mitarbeiterzielen. Bestandskundenaufgaben werden unabhängig davon direkt über das CRM-Mapping zugewiesen; frühere Bestandskundenmengen werden nicht mehr angewendet.</p></div>
+        {canManage && !draft && <button type="button" className="primary-button" disabled={loading || !!error || !types.length} onClick={() => edit()}>Verteilregel anlegen</button>}
       </div>
-      {!canManage && <p>Profile werden von der Mandantenadministration gepflegt.</p>}
-      {canManage && <p>Eigene Auswahl nach Pipeline oder Stufe konfigurierst du im Navigationspunkt „Aufgabenregeln“.</p>}
+      {!canManage && <p>Verteilregeln werden von der Mandantenadministration gepflegt.</p>}
+      {canManage && <p>Eigene Auswahl nach Pipeline oder Stufe konfigurierst du im Navigationspunkt „Aufgabenfilter“.</p>}
       {notice && <p role="status">{notice}</p>}
     </section>
 
     {draft && canManage && <section className="sales-panel" aria-labelledby="goal-editor-title">
-      <h2 id="goal-editor-title">{draft.id ? 'Profil bearbeiten' : 'Neues Profil'}</h2>
+      <h2 id="goal-editor-title">{draft.id ? 'Verteilregel bearbeiten' : 'Neue Verteilregel'}</h2>
       <form onSubmit={event => void save(event)}>
         <fieldset className="team-fields" disabled={saving}>
-          <label htmlFor="goal-name">Profilname</label>
+          <label htmlFor="goal-name">Name der Verteilregel</label>
           <input id="goal-name" autoFocus required maxLength={200} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} placeholder="Zum Beispiel Junior" />
           <IndustrySelection options={industries} selected={draft.industries} onChange={value => setDraft({ ...draft, industries: value })} />
-          <p>Wähle die Regeln über ihre Tagesmenge aus. Mit 0 wird die Regel nicht angewendet. Inaktive Regeln werden auch bei einer positiven Menge übersprungen.</p>
+          <p>Füge Aufgabenfilter hinzu und lege die Anzahl pro Tag fest. Die Verteilung erzeugt keine Aufgaben. Inaktive Filter werden übersprungen.</p>
+          <label htmlFor="distribution-filter">Aufgabenfilter hinzufügen</label>
+          <select id="distribution-filter" value="" onChange={e => { if (e.target.value) setDraft({ ...draft, items: [...draft.items, { taskType: e.target.value, dailyTarget: 1 }] }) }}>
+            <option value="">Filter auswählen …</option>
+            {types.filter(t => !draft.items.some(i => i.taskType === t.key)).map(t => <option key={t.key} value={t.key}>{t.name}</option>)}
+          </select>
           <div className="teams-table-scroll"><table className="teams-table goal-editor-table">
-            <thead><tr><th>Regel</th><th>Anzahl pro Tag</th></tr></thead>
+            <thead><tr><th>Aufgabenfilter</th><th>Anzahl pro Tag</th><th>Aktion</th></tr></thead>
             <tbody>{draft.items.map(item => <tr key={item.taskType}>
               <th scope="row">{typeName(item.taskType)}<p>{types.find(t => t.key === item.taskType)?.description}</p></th>
               <td><input type="number" required step={1} min={0} max={10000}
                 aria-label={`${typeName(item.taskType)}: Anzahl pro Tag`}
                 value={Number.isNaN(item.dailyTarget) ? '' : item.dailyTarget}
                 onChange={e => changeGoal(item.taskType, e.target.valueAsNumber)} /></td>
+              <td><button type="button" className="secondary-button" aria-label={`${typeName(item.taskType)} entfernen`} onClick={() => setDraft({ ...draft, items: draft.items.filter(i => i.taskType !== item.taskType) })}>Entfernen</button></td>
             </tr>)}</tbody></table></div>
         </fieldset>
         {formError && <p role="alert" className="teams-error">{formError}</p>}
         <div className="teams-actions">
-          <button type="submit" className="primary-button" disabled={saving || !draft.name.trim() || !draft.items.some(i => i.dailyTarget > 0)}>{saving ? 'Wird gespeichert …' : 'Profil speichern'}</button>
+          <button type="submit" className="primary-button" disabled={saving || !draft.name.trim() || !draft.items.some(i => i.dailyTarget > 0)}>{saving ? 'Wird gespeichert …' : 'Verteilregel speichern'}</button>
           <button type="button" className="secondary-button" disabled={saving} onClick={() => setDraft(null)}>Abbrechen</button>
         </div>
       </form>
     </section>}
 
     <section className="sales-panel" aria-labelledby="goal-list-title">
-      <div className="teams-heading"><h2 id="goal-list-title">Profilübersicht</h2>
+      <div className="teams-heading"><h2 id="goal-list-title">Verteilregeln im Überblick</h2>
         <button type="button" className="secondary-button" disabled={loading || !!draft} onClick={() => void load()}>Neu laden</button></div>
-      <label htmlFor="goal-search">Profile suchen</label>
+      <label htmlFor="goal-search">Verteilregeln suchen</label>
       <input id="goal-search" type="search" value={filter} onChange={e => setFilter(e.target.value)} />
-      {loading ? <p role="status">Profile werden geladen …</p> : error ? <p role="alert" className="teams-error">{error}</p>
-        : profiles.length === 0 ? <p>Noch keine Aufgabenzielprofile erfasst.</p> : visible.length === 0 ? <p>Keine Profile zur Suche gefunden.</p>
-        : <div className="teams-table-scroll"><table className="teams-table"><thead><tr><th>Profil</th><th>Tagesziele</th><th>Branchen</th>{canManage && <th>Aktionen</th>}</tr></thead>
+      {loading ? <p role="status">Verteilregeln werden geladen …</p> : error ? <p role="alert" className="teams-error">{error}</p>
+        : profiles.length === 0 ? <p>Noch keine Verteilregeln erfasst.</p> : visible.length === 0 ? <p>Keine Verteilregeln zur Suche gefunden.</p>
+        : <div className="teams-table-scroll"><table className="teams-table"><thead><tr><th>Verteilregel</th><th>Filter und Aufgabenanzahl</th><th>Branchen</th>{canManage && <th>Aktionen</th>}</tr></thead>
           <tbody>{visible.map(p => <tr key={p.id}><th scope="row">{p.name}</th>
             <td><ul>{p.items.filter(i => types.some(t => t.key === i.taskType)).map(i => <li key={i.taskType}>{typeName(i.taskType)}: <strong>{i.dailyTarget}</strong> / Tag</li>)}</ul></td>
             <td>{p.industries.length ? p.industries.join(', ') : 'Alle'}</td>
-            {canManage && <td><button type="button" className="secondary-button" disabled={!!draft} aria-label={`Profil ${p.name} bearbeiten`} onClick={() => edit(p)}>Bearbeiten</button></td>}
+            {canManage && <td><button type="button" className="secondary-button" disabled={!!draft} aria-label={`Verteilregel ${p.name} bearbeiten`} onClick={() => edit(p)}>Bearbeiten</button></td>}
           </tr>)}</tbody></table></div>}
     </section>
-    {!loading && !error && <section className="sales-panel"><h2>Was bedeuten die Regeln?</h2>
+    {!loading && !error && <section className="sales-panel"><h2>Welche Aufgaben erzeugen die Filter?</h2>
       {types.map(rule => <details key={rule.key}><summary>{rule.name}</summary><p>{rule.description || 'Keine Beschreibung hinterlegt.'}</p></details>)}
-      <p>Die Regel bestimmt die passenden Vorgänge. Das Profil legt die Menge pro Regel fest. Persönliche Mitarbeiterziele gelten dauerhaft; ein aktiver Zeitraum ersetzt sie für seine Zielgruppe. Bereits heute zugewiesene Aufgaben zählen weiter gegen die Tagesmenge.</p>
+      <p>Der Aufgabenfilter erzeugt passende Aufgaben aus CRM-Daten. Die Verteilregel legt die Anzahl pro Filter fest. Persönliche Mitarbeiterziele gelten dauerhaft; ein aktiver Zeitraum ersetzt sie für seine Zielgruppe. Bereits heute zugewiesene Aufgaben zählen weiter gegen die Tagesmenge.</p>
     </section>}
     {canManage && !loading && !error && types.length > 0 &&
       <SalesTaskPlansPanel profiles={profiles.map(p => ({ ...p, items: p.items.filter(i => types.some(t => t.key === i.taskType)) }))} types={types} industries={industries} />}

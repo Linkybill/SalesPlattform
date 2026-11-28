@@ -7,14 +7,15 @@ namespace SalesPlattform.Backend.Strategy;
 public sealed class SalesChatSkills
 {
     internal const string RuleInstructions = """
-        Eine Aufgabenregel enthält keine Zuweisung an Team oder Person, keinen Verteilungsmodus
+        Ein Aufgabenfilter enthält keine Zuweisung an Team oder Person, keinen Verteilungsmodus
         (auch nicht „unverteilte Aufgaben“), keine Aufgabenmenge und keinen Zeitplan.
         Frage diese Angaben bei der Regelanlage nicht ab. Ein Auftrag, eine Regel anzulegen, ist kein Auftrag
         zur Einzelzuweisung oder zur Mitarbeiter-/Zeitraumplanung. Verwende dafür weder sales_prepare_assignment
         noch sales_prepare_daily_plan, solange kein separater entsprechender Benutzerauftrag vorliegt.
-        Die Regel ist zugleich die Kategorie; displayName dient auch der Navigation. Kein separates category,
+        Der Aufgabenfilter ist zugleich die Kategorie; displayName dient auch der Navigation. Kein separates category,
         taskTitle oder Navigationsfeld verlangen. Bestandskundenregeln (scope customer) erzeugen unabhängig
-        von Mengen Aufgaben für den eindeutigen CRM-Kundenbesitzer. Akquiseregeln (scope acquisition) gelten
+        von Mengen Aufgaben für den eindeutigen CRM-Kundenbesitzer. Aktive Akquisefilter (scope acquisition) erzeugen Aufgaben auch ohne Verteilregel.
+        Verteilregeln enthalten Filtercodes und Aufgabenmengen. Die Verteilung erfolgt
         über persönliche Mitarbeiterziele oder vorrangige aktive Zeitraumziele; diese ersetzen persönliche
         Ziele vollständig für ihre Zielgruppe. Regeln selbst enthalten keine Personenzuweisung.
         Für Aufgabenregeln zuerst sales_rule_options verwenden: echte Pipeline-/Stufen-IDs, Quellen,
@@ -23,10 +24,10 @@ public sealed class SalesChatSkills
         zu erhaltende Bedingungen übernehmen. Keine IDs oder technischen Pflichtfelder abfragen.
         Übernimm die technische Übersetzung selbst. Frage Benutzer nicht nach source, category, groups,
         Feldnamen, Operatoren, IDs oder einem JSON-Entwurf. displayName und Beschreibung selbst vorschlagen.
-        source ist das Aufgabenziel customer, deal, lead oder work-item. entity pro Bedingung ist target,
+        source ist die CRM-Quelle für neue Aufgaben: customer, deal, lead oder contract. entity pro Bedingung ist target,
         customer, deal oder lead. Kombiniere diese Datenquellen über denselben Kunden. UND-Bedingungen
         derselben entity treffen denselben Datensatz; zwischen groups gilt ODER.
-        work-item ist niemals eine Kategorie. Kundenkontakt überfällig: source customer, scope customer;
+        work-item darf nicht als Erzeugungsquelle verwendet werden. Kundenkontakt überfällig: source customer, scope customer;
         kläre nur fehlende Kontaktfrist und ob fehlende Kontaktdokumentation mitzählt.
         Bestandskunde heißt mindestens ein nicht gelöschter Deal mit Status won am Kunden, auch bei
         weiteren offenen Deals. acquisition schließt solche Kunden immer aus. Kein editierbarer Filter
@@ -69,8 +70,8 @@ public sealed class SalesChatSkills
 
     internal const string DailyPlanInstructions = """
         Nutze sales_daily_plan_options für das aktuelle Datum, Regelcodes mit Titeln und verfügbare Branchen.
-        Verwende die gelieferten Regelcodes in goals.taskType. Eine Regel hat keinen Zeitplan; das Tagesprofil
-        enthält ausgewählte Regeln mit Mengen und gilt nur heute. Dies gilt nur für Akquiseregeln; Bestandskundenaufgaben werden direkt über das CRM-Mapping zugewiesen.
+        Verwende die gelieferten Regelcodes in goals.taskType. Ein Aufgabenfilter hat keinen Zeitplan; das Tagesprofil
+        enthält ausgewählte Aufgabenfilter mit Mengen und gilt nur heute. Dies gilt nur für Akquiseregeln; Bestandskundenaufgaben werden direkt über das CRM-Mapping zugewiesen.
         Kläre die Stückzahlen und den Branchenfilter. Fehlende Mengen nur dann als null Stück eintragen, wenn der
         Benutzer klar macht, dass ausschließlich die genannten Regeln verteilt werden sollen. Ein leerer Branchenfilter
         gilt für alle Branchen. Das Tagesprofil gilt für den ganzen Mandanten. Wenn nur ein Team oder eine Person
