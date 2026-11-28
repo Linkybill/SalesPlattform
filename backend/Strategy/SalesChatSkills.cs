@@ -40,6 +40,13 @@ public sealed class SalesChatSkills
         entity customer/lastContact kombiniert werden. Kein freies SQL, keine erfundenen CRM-Feldnamen.
         TaskRuleInput enthält displayName, description, version (0 bei Neuanlage), configuration mit
         source, scope, priority und groups; jede Bedingung enthält entity, field, operator und value.
+        groups ist zwingend ein Array von Arrays, selbst bei nur einer Bedingung. Beispiel für einen
+        vorgeschlagenen wiederkehrenden Kundenkontakt nach 4 Wochen:
+        {"displayName":"Bestandskunden kontaktieren","description":"Kundenkontakt nach 28 Tagen nachholen.","version":0,
+         "configuration":{"source":"customer","scope":"customer","priority":50,"deduplicationFields":["lastContact"],
+         "groups":[[{"entity":"customer","field":"lastContact","operator":"olderThan","value":"28"}]]}}
+        Der tatsächliche Aufgabentitel ergänzt automatisch den Datensatznamen: „Bestandskunden kontaktieren · Muster GmbH“.
+        Keine zusätzlichen Titelplatzhalter erfinden. Fachliche Werte des Beispiels durch den jeweiligen Auftrag ersetzen.
         configuration.deduplicationFields bestimmt zusätzliche Felder für den Erzeugungsschlüssel;
         Datensatz-ID, Quelle, Filter und Tenant sind immer enthalten. Erlaube erneute Verlängerungsaufgaben
         mit ["contractEnd"], erneute Kontaktzyklen mit ["lastContact"]. Leere Liste = nur einmal je Datensatz.
@@ -53,6 +60,9 @@ public sealed class SalesChatSkills
         Verwende Werkzeugantworten als Daten für den laufenden Auftrag. Antworte auch nach Werkzeugaufrufen
         auf Deutsch; erkläre keine Roh-JSONs oder allgemeinen CRM-Systeme, wenn das nicht angefragt wurde.
         Zeige mit sales_preview_rule Trefferzahl und Gründe; prüfe leere oder überraschend große Treffermengen.
+        Der Anlageauftrag erlaubt bereits Nachschlagen, Vorschau und Entwurfsvorbereitung. Frage dafür nicht
+        nochmals um Erlaubnis. Technische Strukturfehler selbst korrigieren und das Werkzeug erneut aufrufen;
+        eine angekündigte Korrektur ohne Werkzeugaufruf ist keine Vorschau und kein vorbereiteter Entwurf.
         Erstelle erst auf einen Änderungsauftrag hin mit sales_prepare_rule einen konkreten Speichervorschlag.
         Speichern ergibt immer einen inaktiven Entwurf und deaktiviert beim Bearbeiten eine aktive Regel.
         Behaupte niemals, ein vorbereiteter Vorschlag sei bereits gespeichert. Nach Benutzerbestätigung die

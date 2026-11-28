@@ -1220,3 +1220,31 @@ gültige Werkzeugnamen und einen konkreten Korrekturhinweis, ohne Alias-Ausführ
 oder zusätzliche Rechte. Grundprompt verlangt direkte Sales-Aufrufe und Fortsetzung
 des ursprünglichen Auftrags. Kundenkontakt ist importierte E-Mail oder als Gespräch
 gewerteter Anruf; Kalendermonate sind nicht stillschweigend in Tage umzudeuten.
+## Nachrichtenkontext über echte Provider-Serialisierung prüfen (28.11.2026)
+
+Erneute Fehlermeldung: Agent fragt nach dem Infoabruf allgemein nach einem neuen
+Auftrag. Prüfung muss System-/Entwickleranweisung, ursprünglichen Benutzerauftrag,
+Assistenten-Werkzeugaufrufe und zugehörige Werkzeugergebnisse in jeder tatsächlich
+serialisierten Provider-Anfrage umfassen, einschließlich Streaming. Synthetische
+Modellprüfungen vor der Serialisierung reichen dafür nicht aus. Fachwissen bleibt
+auf Abruf; Auftrags- und Nachrichtenkontext darf dabei nicht entfallen.
+
+## Ollama-Kontextfenster für Werkzeugdialoge (28.11.2026)
+
+Echter Qwen-Test reproduziert den Auftragsverlust bei unverändert vollständigen
+Provider-Nachrichten. Laufzeit meldet nur 4096 Kontexttokens. Für Sales wird der
+Ollama-Dienst über einen versionierten systemd-Drop-in auf 32768 gesetzt;
+OpenAI-Kompatibilitätsaufrufe können num_ctx nicht pro Anfrage setzen. Keine
+Modellgewichte oder Benutzerpräferenzen ändern. Nach Neustart Kontextlänge und
+denselben Auftrag erneut am echten Modell mit isolierter Testdatenbank prüfen.
+Weitere echte Durchläufe zeigen fehlerhafte Gruppenstruktur bzw. frei erfundene
+Entwürfe ohne Werkzeugaufruf. JSON-Bindungsfehler erhalten deshalb konkrete
+Korrekturhinweise; das Info-Werkzeug liefert ein vollständiges Beispiel. Für lokale
+Ollama-Auftragsbearbeitung werden Temperatur und Presence-Penalty auf 0 gesetzt,
+statt den kreativen Modellstandard (1 bzw. 1,5) zu übernehmen. Freigaben bleiben
+unverändert erforderlich; ein Textentwurf gilt nicht als bestätigbare Werkzeugaktion.
+Eine begrenzte Abschlussprüfung korrigiert einmal eine reine Textaufforderung zum
+Speichern/Aktivieren, wenn noch keine Bestätigungskarte existiert. Sie erhält den
+vollständigen Nachrichtenkontext und ergänzt einen Systemhinweis zur Vorbereitung;
+sie führt keine Änderung selbst aus. Ein Modellturn wird vor der Ausgabe gepuffert,
+damit die nicht ausführbare Speicherfrage nicht vor der Korrektur angezeigt wird.

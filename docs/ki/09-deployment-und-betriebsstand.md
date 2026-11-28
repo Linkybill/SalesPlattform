@@ -1,5 +1,38 @@
 # Sales: Deployment- und Betriebsstand
 
+## Nachrichtenkontext und echter Qwen-Test: Generation 34 (28.11.2026)
+
+Publikation `39c75a96-9ce7-4abc-9975-2dec81c963b6`, Snapshot
+`e7b084e45e818e2bf3f5bc95d00a8183f3d907a1`.
+
+- Backend: `sha256:373b0dfe96008e9de97706c57e0f3c5b0f80fa87bfe15249c54fa22ca830873b`
+- Frontend: `sha256:11b6d0452f762e72c8e1a79de02a9a8077c1d612ac4c559ed115d2788acb5fbb`
+
+Ursachenprüfung über den echten OpenAI-Adapter: Systemanweisung, vorherige
+User-/Assistentennachrichten, aktueller Auftrag, Assistenten-Werkzeugaufrufe und
+korrelierte Ergebnisse bleiben in jeder HTTP-Anfrage erhalten. Geprüft für normale
+und SSE-Antworten über sieben Modellaufrufe inklusive Korrekturrunde.
+
+Echter Qwen 3.6 35B auf dem angebundenen Ollama-Dienst reproduzierte bei
+`context_length=4096` den gemeldeten Auftragsverlust nach dem Infoabruf. Der
+versionierte Drop-in `deploy/ollama/60-sales-context.conf` wurde installiert,
+systemd neu geladen und nur `ollama.service` neu gestartet. `/api/ps` bestätigt
+32768 Kontexttokens. Keine Modellgewichte oder Tenant-Modellauswahl verändert.
+
+Weitere Modellfehler (flache Filtergruppen, Speicherfrage ohne Karte) führten zu
+konkreten JSON-Bindungshinweisen und einer einmaligen Abschlusskorrektur. Ollama-
+Aufrufe verwenden Temperatur/Presence-Penalty 0. Der echte Nachtest bereitete eine
+Karte vor: „Bestandskunden kontaktieren“, Quelle/Bereich customer, lastContact
+olderThan 28, deduplicationFields lastContact. 0 Treffer im isolierten synthetischen
+CRM-Datenbestand; keine produktive Regel gespeichert oder aktiviert.
+
+PostgreSQL-/MCP-/HTTP-/SignalR-Prüfungen bestanden. Testcontainer und lokaler
+SSH-Testtunnel beendet. Kein Plattform-/Shared-Paket-Rollout. Angemeldete
+Browserautomation bleibt durch die frühere automatische Freigabeablehnung begrenzt;
+der reale Modelltest verwendete ausdrücklich synthetische Daten über den Operatorzugang.
+Beide neuen App-Pods mit den genannten Publikationsdigests bereit; öffentlicher
+Einstieg nach dem Wechsel HTTP 200. Modellkontext von 32768 separat nachgewiesen.
+
 ## Unbekannte KI-Werkzeuge: Generation 33 (28.11.2026)
 
 Publikation `91d14459-be29-4af1-b624-45f1a87ef5fd`, Snapshot

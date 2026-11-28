@@ -1,5 +1,26 @@
 # Projektkontext
 
+## Echter Modelltest: Kontextfenster und Argumentkorrektur (28.11.2026)
+
+Qwen reproduzierte den Auftragsverlust nach Infoabruf bei nur 4096 Kontexttokens.
+Auf dem HTTP-Weg waren Systemanweisung, Benutzerauftrag und Werkzeughistorie
+vollständig vorhanden. Versionierter Host-Drop-in `deploy/ollama/60-sales-context.conf`
+setzt den Dienststandard jetzt auf 32768; `/api/ps` bestätigt den geladenen Wert.
+Der echte Nachtest behielt damit den Auftrag und die 28-Tage-Bedingung bei.
+Zusätzlich werden JSON-Bindungsfehler mit einem konkreten Gruppenstrukturhinweis
+an das Modell zurückgegeben. Anleitung zeigt ein vollständiges verschachteltes
+Filterbeispiel und erlaubt Vorschau/Vorbereitung ohne erneute Grundsatzfrage.
+Ein Test mit echtem OpenAI-Adapter prüft die vollständige serialisierte Rollenfolge
+über sieben SSE-Iterationen inklusive Fehlerkorrektur und Bestätigungskarte.
+Der optionale Live-Modelltest verwendet nur synthetische CRM-Daten und speichert
+keine produktive Regel. Kundenname wird automatisch an den Filtertitel angehängt.
+Echter Qwen-Nachweis: eine Bestätigungskarte für „Bestandskunden kontaktieren“,
+source/scope customer, lastContact olderThan 28 und deduplicationFields lastContact;
+0 Treffer im synthetischen Datenbestand. Keine produktive Regel angelegt.
+Ollama-Aufrufe verwenden Temperatur/Presence-Penalty 0. Eine einmalige Korrekturrunde
+verhindert, dass eine reine Textaufforderung zum Speichern ohne Karte als fertiger
+Entwurf ausgegeben wird. Wissensversion `2026-11-28.4`.
+
 ## KI-Werkzeugkorrektur (28.11.2026)
 
 Unbekannte Funktionsaufrufe wie `tool_manager` werden nicht ausgeführt oder als

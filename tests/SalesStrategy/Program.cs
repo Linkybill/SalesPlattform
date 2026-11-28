@@ -132,6 +132,7 @@ ownerTests.MapGet("/worklist", (ClaimsPrincipal user, OwnerMappingService servic
     new WorklistService(factory, service, null!, null!).GetAsync(user, false, ct));
 ownerTests.MapPost("/snooze/{id:guid}", async (Guid id, ClaimsPrincipal user, OwnerMappingService service, PlatformTenantDbContextFactory<SalesPlattformDbContext> factory, CancellationToken ct) =>
     await new WorklistService(factory, service, null!, null!).SnoozeAsync(id, new(DateTimeOffset.UtcNow.AddHours(1), false), user, ct) is not null);
+app.MapPost("/wire/v1/chat/completions", WireContextProbe.RespondAsync);
 app.MapPost("/v1/chat/completions", (JsonElement request) => new
 {
     id = "synthetic-response",
@@ -190,7 +191,7 @@ foreach (var topic in new[] { "overview", "filters", "task_cases", "distribution
             "Case guidance proposes recurrence and explains CRM update requirements.");
     Check(info.IsError != true && knowledge.GetProperty("topic").GetString() == topic
         && knowledge.GetProperty("content").GetString()!.Length < 6500
-        && knowledge.GetProperty("version").GetString() == "2026-11-28.3", "Knowledge topic is readable and bounded: " + topic);
+        && knowledge.GetProperty("version").GetString() == "2026-11-28.4", "Knowledge topic is readable and bounded: " + topic);
 }
 Check((await mcp.CallToolAsync("sales_model_info", new Dictionary<string, object?> { ["topic"] = "arbitrary-sql" })).IsError == true,
     "Unknown knowledge topics fail explicitly.");
@@ -267,9 +268,9 @@ static WorklistItemDto Work(string type, string title, decimal priority, DateTim
         null, type.StartsWith("contract-", StringComparison.Ordinal) ? "contract" : "lead", Guid.NewGuid(), null,
         null, dueAt, null, null, false);
 
-static async Task<(JsonElement Result, List<JsonElement> Progress)> InvokeChatHubAsync(HttpClient http, string question)
+static async Task<(JsonElement Result, List<JsonElement> Progress)> InvokeChatHubAsync(HttpClient http, string question, SalesChatTurn[]? history = null)
 {
-    using var timer = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+    using var timer = new CancellationTokenSource(TimeSpan.FromSeconds(WireContextProbe.Live ? 240 : 20));
     var ct = timer.Token;
     const string hub = "/api/strategy/hub";
     using var negotiate = await http.PostAsync(hub + "/negotiate?negotiateVersion=1", null, ct);
@@ -288,7 +289,7 @@ static async Task<(JsonElement Result, List<JsonElement> Progress)> InvokeChatHu
     {
         await SendAsync(new { protocol = "json", version = 1 });
         _ = await http.GetStringAsync(transport, ct);
-        await SendAsync(new { type = 1, invocationId = "1", target = "Ask", arguments = new[] { new { question } } });
+        await SendAsync(new { type = 1, invocationId = "1", target = "Ask", arguments = new[] { new { question, history } } });
         var updates = new List<JsonElement>();
         while (true)
         {
@@ -546,6 +547,53 @@ static async Task CheckRuleOperationsAsync(SalesPlattformDbContext db, HttpClien
     Check((await admin.CallToolAsync("sales_list_distribution_rules", new Dictionary<string, object?>())).IsError != true,
         "Agent can load distribution IDs and revisions for editing.");
     var before = await db.SalesRuleDefinitions.CountAsync();
+    WireContextProbe.Endpoint = new Uri(http.BaseAddress!, "/wire/v1");
+    try
+    {
+        WireContextProbe.Enabled = true;
+        var wire = await InvokeChatHubAsync(http, WireContextProbe.Question, WireContextProbe.History);
+        Check(wire.Result.GetProperty("answer").GetString()!.Contains("Nachrichtenkontext geprüft")
+            && WireContextProbe.Requests == 7
+            && wire.Result.GetProperty("changes").GetArrayLength() == 1
+            && !wire.Result.GetProperty("answer").GetString()!.Contains("Möchtest du diesen Vorschlag"), "Real OpenAI serialization preserves full context through streamed tool iterations.");
+    }
+    finally { WireContextProbe.Enabled = false; }
+    try
+    {
+        WireContextProbe.Enabled = true;
+        WireContextProbe.Requests = 0;
+        using var reply = await http.PostAsJsonAsync("/api/strategy/ask", new { question = WireContextProbe.Question, history = WireContextProbe.History });
+        reply.EnsureSuccessStatusCode();
+        var answer = await reply.Content.ReadFromJsonAsync<JsonElement>();
+        Check(WireContextProbe.Requests == 7 && answer.GetProperty("changes").GetArrayLength() == 1,
+            "Non-streamed provider calls also preserve messages and repair an unbacked save prompt.");
+    }
+    finally { WireContextProbe.Enabled = false; }
+    if (Environment.GetEnvironmentVariable("SALES_CHAT_LIVE_PROBE") == "1")
+    {
+        WireContextProbe.Enabled = true;
+        WireContextProbe.Live = true;
+        WireContextProbe.Requests = 0;
+        try
+        {
+            var live = await InvokeChatHubAsync(http, WireContextProbe.Question);
+            Console.WriteLine("Live model answer: " + live.Result.GetProperty("answer").GetString());
+            Console.WriteLine("Live model prepared changes: " + live.Result.GetProperty("changes").GetArrayLength());
+            Check(live.Result.GetProperty("changes").GetArrayLength() == 1, "Live model carries the original request through to a confirmation card.");
+            using var proposal = JsonDocument.Parse(WireContextProbe.LastPreparedArguments ?? "{}");
+            var proposed = proposal.RootElement.GetProperty("input");
+            var config = proposed.GetProperty("configuration");
+            Check(proposed.GetProperty("displayName").GetString() == "Bestandskunden kontaktieren"
+                && config.GetProperty("source").GetString() == "customer" && config.GetProperty("scope").GetString() == "customer"
+                && config.GetProperty("groups")[0][0].GetProperty("field").GetString() == "lastContact"
+                && config.GetProperty("groups")[0][0].GetProperty("operator").GetString() == "olderThan"
+                && config.GetProperty("groups")[0][0].GetProperty("value").GetString() == "28"
+                && config.GetProperty("deduplicationFields").EnumerateArray().Any(f => f.GetString() == "lastContact"),
+                "Live model preserves the requested customer scope, contact age, title and proposed recurrence.");
+        }
+        finally { WireContextProbe.Enabled = false; WireContextProbe.Live = false; }
+    }
+
     var optionResult = await admin.CallToolAsync("sales_rule_options", new Dictionary<string, object?>());
     Check(optionResult.IsError != true && JsonSerializer.Serialize(optionResult).Contains("pipeline"), "Rule fields and pipeline catalog are discoverable through MCP.");
     Check(JsonSerializer.Serialize(optionResult).Contains("sourceDetails") && JsonSerializer.Serialize(optionResult).Contains("unsupported"),
@@ -640,7 +688,7 @@ sealed class SyntheticSettings : IApplicationSettingsStore
         var values = new Dictionary<string, object>
         {
             ["sales.ai.enabled"] = Enabled,
-            ["sales.ai.provider"] = Provider,
+            ["sales.ai.provider"] = WireContextProbe.Live ? "ollama" : Provider,
             ["sales.ai.openAiKey"] = "synthetic-openai-key",
             ["sales.ai.compatibleKey"] = "synthetic-tenant-key"
         };
@@ -682,9 +730,14 @@ sealed class SyntheticModelFactory : ISalesChatModelFactory
 {
     public IChatClient Create(SalesModelSelection selection)
     {
+        if (WireContextProbe.Live)
+            return new OpenAiSalesChatModelFactory().Create(selection with { Endpoint = WireContextProbe.Endpoint });
         if (selection.Endpoint?.Host != "test-provider.invalid" || selection.Provider != "openai-compatible"
             || selection.Model != "synthetic-model" || selection.ApiKey != "synthetic-operator-secret")
             throw new InvalidOperationException("Incorrect model provider, endpoint or credential.");
+        if (WireContextProbe.Enabled)
+            return new OpenAiSalesChatModelFactory().Create(selection with { Endpoint = WireContextProbe.Endpoint,
+                Model = selection.Model });
         return new SyntheticModel();
     }
 }
