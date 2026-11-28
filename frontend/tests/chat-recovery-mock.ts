@@ -1,4 +1,3 @@
-
 export const resolveTenantApplicationPath = (_: string, url: string) => ({ applicationRootUrl: url, applicationBaseUrl: url })
 const drafts = [
  {question:'Bestandskunden nach vier Wochen kontaktieren',expired:false,change:{draftId:'active',title:'Bestandskunden kontaktieren',details:['Letzter Kontakt älter als 28 Tage'],approval:'synthetic-approval'}},
