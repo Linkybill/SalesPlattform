@@ -133,7 +133,7 @@ internal sealed partial class SalesStrategyAgent(ISalesChatModelFactory models, 
         }
 
         var changes = new List<SalesPreparedChange>();
-        using var chat = new FunctionInvokingChatClient(models.Create(selection)) { MaximumIterationsPerRequest = 6 };
+        using var chat = new FunctionInvokingChatClient(models.Create(selection)) { MaximumIterationsPerRequest = 8 };
         {
             chat.FunctionInvoker = async (call, cancellationToken) =>
             {
@@ -151,6 +151,7 @@ internal sealed partial class SalesStrategyAgent(ISalesChatModelFactory models, 
                     "sales_prepare_distribution_rule" => "Verteilregel mit Filtermengen vorbereiten",
                     "sales_prepare_assignment" => "Zuweisungsvorschlag vorbereiten",
                     "sales_prepare_daily_plan" => "Tagesprofil vorbereiten",
+                    "sales_model_info" => "Fachmodell und Anleitung zum Auftrag nachschlagen",
                     "sales_rule_options" => "Regelfelder, Pipelines und Stufen nachschlagen",
                     "sales_list_rules" => "Gespeicherte Aufgabenfilter suchen",
                     "sales_get_rule" => "Regeldefinition laden",
@@ -180,8 +181,7 @@ internal sealed partial class SalesStrategyAgent(ISalesChatModelFactory models, 
             UseProvidedChatClientAsIs = true,
             ChatOptions = new ChatOptions
             {
-                Instructions = string.Join("\n\n", Instructions, SalesChatDomain.Instructions, SalesChatSkills.TaskInstructions,
-                    SalesChatSkills.AssignmentInstructions, SalesChatSkills.DailyPlanInstructions, SalesChatSkills.RuleInstructions),
+                Instructions = string.Join("\n\n", Instructions, SalesChatDomain.Bootstrap),
                 Tools = [.. tools.AsAgentTools(), .. operations.AsAgentTools(changes)],
                 // This budget includes structured function arguments, not just the visible reply.
                 MaxOutputTokens = 4096,

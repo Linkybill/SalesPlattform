@@ -1195,3 +1195,13 @@ und die vollständige notify_url erst beim Aufbau des Provider-Payloads bilden.
 Eine leere Tenant-ID muss vor jedem Provideraufruf abgewiesen werden.
 Der laufende Serverstand und die tatsächliche Zoho-Registrierung sind damit
 noch nicht verifiziert.
+## Fachwissen des Vertriebsagenten bedarfsgerecht abrufen (28.11.2026)
+
+Das ausführliche Fachmodell wird nicht mehr jedem Modellaufruf beigefügt.
+Das lesende Werkzeug `sales_model_info` liefert thematisch begrenzte Anleitungen
+für Aufgabenfilter, Aufgabenfälle, Verteilung, Zuweisung und Aufgabenabfragen.
+Ein kurzer Grundprompt verlangt vor entsprechenden Arbeiten den passenden Abruf.
+`sales_rule_options` bleibt die verbindliche Quelle für erlaubte Felder, Operatoren
+und aktuelle Pipeline-/Stufen-IDs. Technische Übersetzung übernimmt der Agent;
+fehlende fachliche Entscheidungen und bestätigungspflichtige Änderungen bleiben
+beim Benutzer. Werkzeugwissen wird nicht als dauerhaftes Gesprächsgedächtnis behauptet.

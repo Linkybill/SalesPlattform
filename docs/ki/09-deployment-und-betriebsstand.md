@@ -1,5 +1,24 @@
 # Sales: Deployment- und Betriebsstand
 
+## Agentenwissen auf Abruf: Generation 31 (28.11.2026)
+
+Publikation `08101c5c-cddc-49df-8b4f-2f6407d860b3`, Working-Tree-Snapshot
+`a658773ee37486d85b545333a9bb7417b9dc1fe4`, Plattformzustand **31 / Current**.
+Neue Digests:
+
+- Backend: `sha256:9edb1c5da4dcc4e5a58a7d350f04a073ca79d9da659e9d542175c406e44a34a7`
+- Frontend: `sha256:747afdf95b8e29aed4a30c333cda03c499dd2eb0b97247ed7319deffec733159`
+
+`sales_model_info` stellt thematische Anleitungen bereit; der Grundprompt
+verweist darauf. Feldkatalog um Operatorbedeutungen, Werteformate und Beispiele
+ergänzt. Build ohne Warnungen/Fehler und PostgreSQL-Integration für MCP, HTTP,
+SignalR, Berechtigungen, Bestätigungen und synthetischen Agenten bestanden.
+Keine Schemaänderung, keine Shared-Paketänderung, kein Plattform-Rollout.
+Live-Modellinterpretation beliebiger Freitexte ist damit nicht nachgewiesen.
+Beide endgültigen Pods sind bereit und laufen mit den oben genannten Digests;
+öffentlicher Einstieg nach dem Instanzwechsel wieder HTTP 200. Kein angemeldeter
+Live-Browsertest: die frühere automatische Freigabeablehnung bleibt bestehen.
+
 ## Aufgabenfälle: Generation 29 (28.11.2026)
 
 Publikation `e7f1ffec-25d6-412f-9939-8c041c6b0fe1`, Working-Tree-Snapshot

@@ -166,7 +166,7 @@ await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new()
     AdditionalHeaders = new Dictionary<string, string> { ["X-Test-Identity"] = "sales" }
 }));
 var tools = await mcp.ListToolsAsync();
-Check(tools.Select(tool => tool.Name).Order().SequenceEqual(new[] { "sales_apply_change", "sales_call_priorities",
+Check(tools.Select(tool => tool.Name).Order().SequenceEqual(new[] { "sales_model_info", "sales_apply_change", "sales_call_priorities",
     "sales_daily_plan_options", "sales_explain_priority", "sales_find_people", "sales_find_users", "sales_list_tasks", "sales_list_user_tasks", "sales_prepare_assignment",
     "sales_prepare_daily_plan", "sales_renewal_risks", "sales_rule_options", "sales_list_rules", "sales_get_rule", "sales_preview_rule",
     "sales_prepare_rule", "sales_prepare_rule_activation", "sales_prepare_rule_deactivation", "sales_list_distribution_rules", "sales_prepare_distribution_rule" }.Order()), "MCP lists analysis, task and rule tools");
@@ -176,8 +176,20 @@ Check(prompts.Select(prompt => prompt.Name).Order().SequenceEqual(new[] { "sales
 foreach (var prompt in prompts)
 {
     var contract = await mcp.GetPromptAsync(prompt.Name);
-    Check(JsonSerializer.Serialize(contract).Contains("FACHMODELL DER SALESPLATTFORM"), "Every MCP workflow carries the shared domain model.");
+    Check(JsonSerializer.Serialize(contract).Contains("sales_model_info") && !JsonSerializer.Serialize(contract).Contains("FACHMODELL DER SALESPLATTFORM"), "MCP workflows route to on-demand knowledge.");
 }
+foreach (var topic in new[] { "overview", "filters", "task_cases", "distribution", "assignments", "tasks" })
+{
+    var info = await mcp.CallToolAsync("sales_model_info", new Dictionary<string, object?> { ["topic"] = topic });
+    var text = string.Join("\n", info.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(c => c.Text));
+    using var document = JsonDocument.Parse(text);
+    var knowledge = document.RootElement;
+    Check(info.IsError != true && knowledge.GetProperty("topic").GetString() == topic
+        && knowledge.GetProperty("content").GetString()!.Length < 6500
+        && knowledge.GetProperty("version").GetString() == "2026-11-28.1", "Knowledge topic is readable and bounded: " + topic);
+}
+Check((await mcp.CallToolAsync("sales_model_info", new Dictionary<string, object?> { ["topic"] = "arbitrary-sql" })).IsError == true,
+    "Unknown knowledge topics fail explicitly.");
 var invalidEvidence = await mcp.CallToolAsync("sales_explain_priority", new Dictionary<string, object?>());
 Check(invalidEvidence.IsError == true, "MCP dispatches and validates tool arguments");
 
@@ -543,6 +555,8 @@ static async Task CheckRuleOperationsAsync(SalesPlattformDbContext db, HttpClien
         Check(await db.SalesRuleDefinitions.CountAsync() == before, "Correcting a tool call never silently saves or activates the rule.");
     }
     Check((await member.CallToolAsync("sales_rule_options", new Dictionary<string, object?>())).IsError == true, "Rule tools enforce tenant administration.");
+    Check((await member.CallToolAsync("sales_model_info", new Dictionary<string, object?> { ["topic"] = "filters" })).IsError != true,
+        "Members can read generic model knowledge without gaining rule administration.");
     Check(await db.SalesRuleDefinitions.CountAsync() == before, "Reading tool catalogs performs no default seeding or other write.");
     var input = new TaskRuleInput("KI-Regel", 0, new TaskRuleConfiguration("lead", "cold-call", "Kontakt anrufen", 50,
         [[new("phone", "present", ""), new("lastContact", "missing", "")]]) { DeduplicationFields = ["lastContact"] }, "Kontakte ohne dokumentierten Erstkontakt.");
@@ -675,21 +689,15 @@ sealed class SyntheticModel : IChatClient
 {
     public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
-        if (options?.MaxOutputTokens != 4096 || options.Tools?.OfType<AIFunction>().Count() != 19
+        if (options?.MaxOutputTokens != 4096 || options.Tools?.OfType<AIFunction>().Count() != 20
             || options.Tools.OfType<AIFunction>().Any(f => f.Name == "sales_apply_change"))
             throw new InvalidOperationException("Agent tool bindings or output limit are incorrect.");
         var isRule = messages.Any(m => m.Text == "Regel im Chat");
         var instructions = options.Instructions + "\n" + string.Join("\n", messages.Where(m => m.Role == ChatRole.System).Select(m => m.Text));
-        if (!instructions.Contains("FACHMODELL DER SALESPLATTFORM") || !instructions.Contains("Profilübernahme")
-            || !instructions.Contains("scope customer") || !instructions.Contains("Werkzeugergebnis ist eine"))
-            throw new InvalidOperationException("The model needs the full domain contract, lifecycle and tool-result semantics.");
-        if (!instructions.Contains("Ein Aufgabenfilter enthält keine Zuweisung an Team oder Person")
-            || !instructions.Contains("keine Skala von 1 bis 5")
-            || !instructions.Contains("Ein Auftrag, eine Regel anzulegen"))
-            throw new InvalidOperationException("The model must receive the separation of rules and recipient planning, including the actual priority range.");
-        if (!instructions.Contains("Frage Benutzer nicht nach source, category, groups")
-            || !instructions.Contains("work-item darf nicht als Erzeugungsquelle verwendet werden"))
-            throw new InvalidOperationException("The model must translate business requirements without demanding technical rule fields.");
+        if (!instructions.Contains("sales_model_info") || !instructions.Contains("sales_rule_options")
+            || instructions.Contains("Profilübernahme") || instructions.Contains("FACHMODELL DER SALESPLATTFORM")
+            || instructions.Length > 2600)
+            throw new InvalidOperationException("The agent must route to knowledge tools without injecting the full manual.");
         var ruleSchema = options.Tools.OfType<AIFunction>().Single(f => f.Name == "sales_prepare_rule").JsonSchema.GetRawText();
         if (!ruleSchema.Contains("deduplicationFields", StringComparison.OrdinalIgnoreCase) || !ruleSchema.Contains("displayName") || !ruleSchema.Contains("scope") || !ruleSchema.Contains("entity") || ruleSchema.Contains("\"category\"") || ruleSchema.Contains("\"taskTitle\""))
             throw new InvalidOperationException("The rule tool schema must distinguish the target, scope and related entity fields without obsolete categories.");
@@ -698,7 +706,14 @@ sealed class SyntheticModel : IChatClient
         {
             var last = messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().LastOrDefault();
             ChatResponse Call(string id, string tool, Dictionary<string, object?> args) => new(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent(id, tool, args)]));
-            if (last is null) return Task.FromResult(Call("catalog", "sales_rule_options", []));
+            if (last is null) return Task.FromResult(Call("knowledge", "sales_model_info", new() { ["topic"] = "filters" }));
+            if (last.CallId == "knowledge")
+            {
+                var knowledge = JsonSerializer.SerializeToElement(last.Result).GetProperty("content").GetString()!;
+                if (!knowledge.Contains("deduplicationFields") || !knowledge.Contains("scope customer")
+                    || !knowledge.Contains("keine Skala von 1 bis 5")) throw new InvalidOperationException("Missing rule knowledge.");
+                return Task.FromResult(Call("catalog", "sales_rule_options", []));
+            }
             if (last.CallId == "corrected")
             {
                 CheckApprovalHidden(JsonSerializer.SerializeToElement(last.Result));
@@ -726,8 +741,11 @@ sealed class SyntheticModel : IChatClient
         if (!isRule && !messages.Any(m => m.Text == "Tagesprofil im Chat"))
             return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "Synthetische Antwort.")));
 
-        var toolResult = messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().SingleOrDefault();
-        if (toolResult is not null)
+        var toolResult = messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().LastOrDefault();
+        if (toolResult is null)
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant,
+                [new FunctionCallContent("knowledge", "sales_model_info", new Dictionary<string, object?> { ["topic"] = isRule ? "filters" : "distribution" })])));
+        if (toolResult.CallId != "knowledge")
         {
             var serialized = JsonSerializer.SerializeToElement(toolResult.Result);
             CheckApprovalHidden(serialized);

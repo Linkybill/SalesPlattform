@@ -37,6 +37,7 @@ internal sealed partial class SalesOperationsTools(IHttpContextAccessor accessor
 
     internal AIFunction[] AsAgentTools(List<SalesPreparedChange> changes) =>
     [
+        AIFunctionFactory.Create(GetModelInfo, ModelInfo, ModelInfoDescription),
         AIFunctionFactory.Create(FindPeopleAsync, People, PeopleInfo),
         AIFunctionFactory.Create(FindUsersAsync, Users, UsersInfo),
         AIFunctionFactory.Create(ListTasksAsync, Tasks, TasksInfo),

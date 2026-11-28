@@ -1,5 +1,19 @@
 # Projektkontext
 
+## Agentenwissen auf Abruf (28.11.2026)
+
+`sales_model_info(topic)` liefert versioniertes Fachwissen für `overview`,
+`filters`, `task_cases`, `distribution`, `assignments` und `tasks`. Chat und
+MCP-Prompts enthalten nur noch eine kurze Abruf-/Bestätigungsanweisung.
+`sales_rule_options` ergänzt die erlaubten Felder, Operatoren, Werteformate,
+Beispiele und aktuellen Pipeline-/Stufen-IDs. Kein freies SQL oder kompletter
+DB-Schemazugriff. Das generische Wissen darf auch ein Sales-Benutzer lesen;
+administrative Kataloge und Änderungen behalten ihre bestehenden Berechtigungen.
+Das Werkzeugwissen gilt im aktuellen Modellkontext; keine dauerhafte Speicherung
+über weitere Chat-Turns zugesichert. Integration mit synthetischem Modell prüft
+Infoabruf → Katalog → Fehlerkorrektur → Bestätigungskarte; keine Aussage über
+fehlerfreie Interpretation jedes frei formulierten Auftrags durch ein Live-Modell.
+
 ## Aufgabenfall je Filter (28.11.2026)
 
 Der Filtereditor fragt „Was definiert einen neuen Aufgabenfall?“. Technisch

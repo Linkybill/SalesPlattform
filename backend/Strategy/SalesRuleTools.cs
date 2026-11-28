@@ -42,7 +42,7 @@ internal sealed partial class SalesOperationsTools
         new("stage", ["deal"], ["eq", "neq"], "Stufen-ID aus dem Katalog; PipelineId der Stufe beachten"),
         new("industry", ["customer", "deal", "lead", "contract"], ["eq", "neq"], "Exakter Branchenname, ohne Beachtung der Groß-/Kleinschreibung"),
         new("status", ["customer", "deal", "lead", "contract"], ["eq", "neq"], "Exakter Status des jeweiligen Quellobjekts; keine Arbeitsvorgangsstatus verwenden"),
-        new("lastContact", ["customer", "deal", "lead", "contract"], ["olderThan", "present", "missing"], "olderThan: Tage als Zeichenkette 1–36500, mindestens so alt; fehlender Kontakt zählt nicht als alt. Bei deal Kundenkontakt, bei customer Kundenkontakt, sonst Lead-Kontakt"),
+        new("lastContact", ["customer", "deal", "lead", "contract"], ["olderThan", "present", "missing"], "olderThan: Tage als Zeichenkette 1–36500, mindestens so alt; fehlender Kontakt zählt nicht als alt. Bei customer, deal und contract Kundenkontakt, bei lead Lead-Kontakt"),
         new("phone", ["lead"], ["present", "missing"], "Telefonnummer des Lead-Ziels; value bei present/missing leer lassen"),
         new("contractEnd", ["contract"], ["withinDays"], "Vertragsende ab heute innerhalb der nächsten 1–36500 Tage; Zahl als Zeichenkette")
     ];
@@ -57,6 +57,20 @@ internal sealed partial class SalesOperationsTools
         var stages = catalog.Stages.Where(s => search is null || s.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
             || catalog.Pipelines.Any(p => p.Id == s.PipelineId && p.Name.Contains(search, StringComparison.OrdinalIgnoreCase))).ToArray();
         return new { sources = new[] { "customer", "deal", "lead", "contract" }, fields = RuleFields,
+            valueFormat = "value ist eine Zeichenkette. Bei present/missing leer lassen. Tageszahlen als ganze Zahl 1–36500. Pipeline/Stufe ausschließlich mit IDs aus diesem Katalog. Keine SQL-Ausdrücke.",
+            operators = new[] {
+                new { key = "eq", meaning = "Exakter Vergleich; fehlende Werte erfüllen ihn nicht." },
+                new { key = "neq", meaning = "Ungleich; fehlende Werte erfüllen ihn ebenfalls nicht." },
+                new { key = "present", meaning = "Wert vorhanden; kein Vergleichswert." },
+                new { key = "missing", meaning = "Wert fehlt; kein Vergleichswert." },
+                new { key = "olderThan", meaning = "Mindestens die angegebene Anzahl Tage zurück; fehlender Wert zählt nicht." },
+                new { key = "withinDays", meaning = "Ab heute bis einschließlich angegebener Tage in der Zukunft." }
+            },
+            examples = new[] {
+                new { entity = "customer", field = "lastContact", @operator = "olderThan", value = "30", meaning = "Kundenkontakt mindestens 30 Tage her." },
+                new { entity = "lead", field = "phone", @operator = "present", value = "", meaning = "Verknüpfter Lead hat eine Telefonnummer." },
+                new { entity = "target", field = "contractEnd", @operator = "withinDays", value = "90", meaning = "Bei source contract: Vertragsende in den nächsten 90 Tagen." }
+            },
             scopes = new[] { "customer", "acquisition" }, entities = new[] { "target", "customer", "deal", "lead" },
             sourceDetails = new[] {
                 new { source = "customer", selects = "Aktive Kunden; scope customer verlangt mindestens einen gewonnenen Deal, acquisition schließt solche Kunden aus.", contactAge = "Letzter Kundenkontakt.", result = "Aufgabe am Kunden." },

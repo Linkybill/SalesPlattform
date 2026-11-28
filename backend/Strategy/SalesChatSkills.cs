@@ -86,14 +86,14 @@ public sealed class SalesChatSkills
         """;
 
     [McpServerPrompt(Name = "sales_tasks"), Description("Offene Sales-Aufgaben nach Team oder Person abfragen.")]
-    public static string Tasks() => SalesChatDomain.Instructions + "\n\n" + TaskInstructions;
+    public static string Tasks() => SalesChatDomain.Bootstrap + "\nLade zuerst sales_model_info mit topic=tasks.";
 
     [McpServerPrompt(Name = "sales_assignment"), Description("Konkrete Sales-Aufgaben zur Zuweisung vorbereiten.")]
-    public static string Assignment() => SalesChatDomain.Instructions + "\n\n" + AssignmentInstructions;
+    public static string Assignment() => SalesChatDomain.Bootstrap + "\nLade zuerst sales_model_info mit topic=assignments.";
 
     [McpServerPrompt(Name = "sales_daily_plan"), Description("Ein mandantenweites Sales-Tagesprofil vorbereiten.")]
-    public static string DailyPlan() => SalesChatDomain.Instructions + "\n\n" + DailyPlanInstructions;
+    public static string DailyPlan() => SalesChatDomain.Bootstrap + "\nLade zuerst sales_model_info mit topic=distribution.";
 
     [McpServerPrompt(Name = "sales_task_rules"), Description("Aufgabenregeln aus einer fachlichen Beschreibung aufbauen, prüfen und zur Bestätigung vorbereiten.")]
-    public static string TaskRules() => SalesChatDomain.Instructions + "\n\n" + RuleInstructions;
+    public static string TaskRules() => SalesChatDomain.Bootstrap + "\nLade zuerst sales_model_info mit topic=filters.";
 }
