@@ -80,10 +80,12 @@ public sealed class IntegrationEntityLink : SalesEntity
     public Guid InternalEntityId { get; set; }
     public Guid? WorkItemId { get; set; }
     /// <summary>
-    /// Last task projection sent by the application. This is deliberately
-    /// separate from LastSeenAt, which describes the inbound CRM observation.
+    /// Last synchronized task field values. Outbound success advances this baseline;
+    /// for non-rule tasks incoming field changes advance it too, without re-queuing them.
     /// </summary>
     public string? LastOutboundTaskProjectionJson { get; set; }
+    // Permanent tombstone: delayed CRM events must not resurrect an admin-reset task.
+    public DateTimeOffset? TaskResetDeletedAt { get; set; }
     public DateTimeOffset LastSeenAt { get; set; }
     public DateTimeOffset? SourceDeletedAt { get; set; }
 }

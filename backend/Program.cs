@@ -23,16 +23,16 @@ builder.Services
     .AddApplicationJobs<SalesPlattformDbContext>(builder.Configuration)
     .AddJob<CustomerOwnershipJob>(new PlatformJobDefinition(
         Key: CustomerOwnershipService.JobKey,
-        Name: "Bestandskunden-Zuständigkeiten abgleichen",
-        Description: "Verarbeitet Besitzer- und Mappingänderungen; vollständiger Sicherheitsabgleich mindestens stündlich.",
+        Name: "Aufgabenstatus und Zuständigkeiten abgleichen",
+        Description: "Gleicht Aufgabenstatus und Verantwortliche anhand der bereits importierten CRM-Daten ab und erzeugt passende Bestandskundenaufgaben. Verarbeitet Änderungen alle fünf Minuten; vollständiger Sicherheitsabgleich mindestens stündlich.",
         ScheduleMode: PlatformJobScheduleMode.Fixed,
-        DefaultCronExpression: "* * * * *", AllowManualStart: true, ComponentKey: "backend"))
+        DefaultCronExpression: "*/5 * * * *", AllowManualStart: true, ComponentKey: "backend"))
     .AddJob<DistributeSalesTasksJob>(new PlatformJobDefinition(
         Key: "sales-task-distribution",
         Name: "Aufgaben erzeugen und verteilen",
         Description: "Erzeugt zuerst Aufgaben aus allen aktiven CRM-Filtern, unabhängig von Verteilregeln. Weist Bestandskundenaufgaben dem CRM-Verantwortlichen zu und verteilt den Akquisebestand nach wirksamen Filtermengen.",
         ScheduleMode: PlatformJobScheduleMode.Fixed,
-        DefaultCronExpression: "*/15 * * * *",
+        DefaultCronExpression: "*/5 * * * *",
         AllowManualStart: true,
         ComponentKey: "backend",
         ConcurrencyGroup: "crm-synchronization"))
@@ -88,7 +88,18 @@ builder.Services
         DefaultTimeZoneId: "Europe/Berlin",
         AllowManualStart: true,
         ComponentKey: "backend",
-        ConcurrencyGroup: "crm-hook-processing") { EnableByDefault = true });
+        ConcurrencyGroup: "crm-synchronization") { EnableByDefault = true })
+    .AddJob<CrmTaskSyncJob>(new PlatformJobDefinition(
+    Key: "crm-task-sync", Name: "Aufgaben ins CRM synchronisieren",
+    Description: "Legt neue Aufgaben im CRM an und überträgt geänderte Aufgabenfelder, Kommentare und Abschlüsse.",
+    ScheduleMode: PlatformJobScheduleMode.Configurable, DefaultCronExpression: "* * * * *",
+    DefaultTimeZoneId: "Europe/Berlin", AllowManualStart: true, ComponentKey: "backend",
+    ConcurrencyGroup: "crm-synchronization") { EnableByDefault = true })
+    .AddJob<RuleTaskResetJob>(new PlatformJobDefinition(
+        Key: "sales-rule-task-reset", Name: "Regelbasierte Aufgaben zurücksetzen",
+        Description: "Löscht alle regelbasierten Aufgaben dieses Mandanten einschließlich ihrer CRM-Aufgaben und Zuweisungen. Filter bleiben erhalten; der nächste Erzeugungslauf kann neue Aufgaben anlegen. Fehlerhafte Löschungen bleiben zur Wiederholung erhalten.",
+        ScheduleMode: PlatformJobScheduleMode.Manual, AllowManualStart: true, ComponentKey: "backend",
+        ConcurrencyGroup: "crm-synchronization"));
 if (builder.Services.TryExportInstallationJobCatalog(args, "sales-plattform")) return;
 builder.AddIdentityPlatform();
 builder.Services.AddPlatformTenantDatabase<SalesPlattformDbContext>();
@@ -123,6 +134,7 @@ builder.Services.AddScoped<ISalesMailDeliveryProvider, SmtpSalesMailDeliveryProv
 builder.Services.AddScoped<SalesNotificationOutboxService>();
 builder.Services.AddScoped<SalesNotificationDeliveryService>();
 builder.Services.AddScoped<CrmTaskMirrorService>();
+builder.Services.AddScoped<CrmTaskUserRefresh>();
 builder.Services.AddScoped<CrmBusinessChangeProcessor>();
 builder.Services.AddScoped<ICrmBusinessChangeProcessor>(services =>
     services.GetRequiredService<CrmBusinessChangeProcessor>());

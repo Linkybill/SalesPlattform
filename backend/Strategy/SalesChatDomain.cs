@@ -91,11 +91,13 @@ internal static class SalesChatDomain
         Regelbedingungen sind erlaubte Filter, kein frei ausführbares SQL. Gruppen sind ODER, darin UND.
         Fehlender Kontakt ist nicht automatisch überfällig. Die Oberfläche nennt die Eindeutigkeit „Aufgabenfall“ und fragt „Was definiert einen neuen Aufgabenfall?“.
         deduplicationFields definiert dessen technischen Schlüssel:
-        Tenant, Filter, Quelle und Datensatz-ID sind fest; optionale CRM-Felder kommen hinzu. contractEnd bei
+        Tenant, Filter, Quelle und Datensatz-ID sind fest; optionale CRM-Felder kommen hinzu.
+        Bei schemaVersion=2 können positive verknüpfte Quellen über alias.feld Fallwerte liefern.
+        Nur Treffer vollständiger Filtergruppen zählen als sortierte Menge mit IDs und Beziehungspfad.
+        Negative Beziehungen liefern keine Fallwerte. Änderungen ungewählter Felder erzeugen keinen neuen Fall. contractEnd bei
         Verträgen erlaubt einen neuen Fall für ein neues Vertragsende, lastContact einen neuen Kontaktzyklus.
         Leere Liste bedeutet einmal je Datensatz. Der Wertestand bei Erzeugung bleibt unveränderlich gespeichert.
-        Dieselbe Kombination wird auch nach Erledigung nicht erneut erzeugt. Eine offene Aufgabe verhindert
-        parallele Aufgaben am selben Datensatz. Fehlende Werte sind ein stabiler eigener Wert.
+        Dieselbe Kombination wird auch nach Erledigung nicht erneut erzeugt. Unterschiedliche Regeln dürfen parallel Aufgaben am selben Datensatz erzeugen. Fehlende Werte sind ein stabiler eigener Wert.
         Keine Wiederholung allein durch Zeitablauf versprechen. Änderung benötigt Vorschau und Aktivierung.
         Kann ein Werkzeug einen Wunsch nicht abbilden, benenne genau die Grenze und eine mögliche Alternative.
         Ändere den fachlichen Geltungsbereich nicht stillschweigend, um dennoch einen Entwurf zu erzeugen.

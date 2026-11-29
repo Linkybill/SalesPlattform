@@ -44,6 +44,7 @@ internal static class CombinedRuleChecks
         check(rejected, "Server rejects care-rule quotas, not just the UI.");
         won.Status = "lost"; await db.SaveChangesAsync();
         await CustomerOwnershipService.ReconcileAsync(db, [new(owner.Id, member, "primary")], now, default);
+        await TaskRuleEngine.MaterializeAsync(db, now, default);
         check((await db.SalesWorkItems.SingleAsync(w => w.Id == assignment.WorkItemId)).Status == "resolved", "Open care assignment is retired when the customer no longer has a won deal.");
         var legacy = new SalesRuleDefinition { Code = "legacy", Name = "Legacy", AutomationMode = TaskRuleEngine.Mode, ParametersJson = "{\"Source\":\"work-item\",\"Category\":\"renewal-conversation\",\"TaskTitle\":\"Old\",\"Priority\":70,\"Groups\":[[{\"Field\":\"status\",\"Operator\":\"eq\",\"Value\":\"open\"}]]}" };
         check(TaskRuleEngine.Read(legacy).Scope == "customer" && TaskRuleEngine.Read(legacy).Groups[0][0].Entity == "target", "Old stored definitions migrate semantically without losing conditions.");

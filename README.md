@@ -1,5 +1,10 @@
 # SalesPlattform
 
+Aktueller Kontextabgleich: **30.11.2026**, siehe [Projektkontext](docs/ki/00-projektkontext.md)
+und [Prüfungen/Betriebsstand](docs/ki/09-deployment-und-betriebsstand.md).
+Aufgabenstatus/Zuständigkeiten und Aufgabenverteilung laufen appseitig alle fünf
+Minuten. Die folgenden älteren Releaseangaben sind historische Belege.
+
 ### Release- und Rebuild-Stand (08.09.2026)
 
 Lokal ist HTTPS ueber die Plattform-Traefik-Kette ausgerollt; aktuelle
@@ -47,21 +52,21 @@ Produkten, Pipelines, Deals, Aktivitäten, Terminen, E-Mails und
 Stage-Historien wird im kanonischen SalesPlattform-Modell abgelegt. Weitere
 Provider wie Pipedrive können später denselben Adaptervertrag implementieren.
 
-Vollimport und inkrementelle Synchronisation sind zentrale Anwendungsjobs der
-Identity Platform. Die Plattform besitzt Zeitpläne, durable RabbitMQ-Zustellung,
+Vollimport und inkrementelle Synchronisation sind App-eigene Anwendungsjobs.
+IdentityPlatform.Shared betreibt in Sales Zeitpläne, durable RabbitMQ-Zustellung,
 Run-Historie, Live-Logs, strukturierte Laufdetails und SignalR-Live-Status. Die
 gemeinsame Detailansicht erlaubt auch den echten Abbruch eines aktiven Laufs.
-Die SalesPlattform registriert nur zwei
-providerneutrale Implementierungen: `crm-full-import` ist je Tenant per UI
-konfigurierbar (Standard täglich), `crm-incremental-crawl` läuft fest alle
-15 Minuten. Die gemeinsame Route `/jobs` wird von der React-Plattformlibrary
+Die SalesPlattform registriert unter anderem zwei
+providerneutrale Importjobs: `crm-full-import` ist je Tenant per UI
+konfigurierbar (Standard täglich um 02:00 Europe/Berlin), ebenso
+`crm-incremental-crawl` (Standard alle 15 Minuten). Die gemeinsame Route `/jobs` wird von der React-Plattformlibrary
 im Header eingeblendet und ist Tenant-Admins vorbehalten.
 
 Beide CRM-Jobs verwenden die mandantenbezogene Exklusivgruppe
 `crm-synchronization`; Vollimport und Incremental-Crawl laufen daher nicht
-parallel. Vor jedem neuen Lauf wird zusätzlich geprüft, ob ein gespeicherter
-app-eigener Sync-Lauf noch einen aktiven Plattformlauf besitzt. Verwaiste
-Läufe werden bereinigt. E-Mails bleiben Related-Lists desselben CRM-Laufs und
+parallel. Importprotokolle sind keine zusätzliche Ausführungssperre.
+Verwaiste Protokolle werden anhand des zugehörigen Jobstatus bereinigt;
+Unknown blockiert keinen neuen Lauf. E-Mails bleiben Related-Lists desselben CRM-Laufs und
 sind kein eigener Synchronisationsjob.
 
 Der Initialimport umfasst alle für das Pflichtenheft benötigten Zoho-Daten und
@@ -71,8 +76,8 @@ Soft-Delete-Verarbeitung. Nach einer Erweiterung der Zoho-Scopes
 muss die Verbindung einmal über „Zoho verbinden“ neu autorisiert werden, damit
 Benutzer, Pipelines, E-Mails und Stage-Historien gelesen werden dürfen.
 
-Provider-Webhooks werden später ergänzend an denselben neutralen Sync-Pfad
-angebunden. Sie liefern Änderungen sofort; der 15-Minuten-Crawl schließt
+Provider-Webhooks sind ergänzend an den neutralen Sync-Pfad
+angebunden. Sie liefern Änderungen zeitnah; der konfigurierbare Crawl schließt
 verpasste Events, der Vollimport dient der periodischen Reconciliation.
 
 ## Voraussetzungen

@@ -21,27 +21,20 @@ public sealed record TaskRuleCatalog(TaskRuleDto[] Rules, TaskRulePipeline[] Pip
 public sealed record TaskRulePreview(int Matches, int Available, TaskRuleRow[] Examples, string PreviewToken,
     DateTimeOffset EvaluatedAt, string Explanation);
 
-public sealed class TaskRuleService(PlatformTenantDbContextFactory<SalesPlattformDbContext> factory,
-    TenantAdminAccessService authorization, IDataProtectionProvider protection, SalesApplicationSettingsService? settings = null)
+public sealed partial class TaskRuleService(PlatformTenantDbContextFactory<SalesPlattformDbContext> factory,
+    TenantAdminAccessService authorization, IDataProtectionProvider protection)
 {
     private async Task RequireAdmin(ClaimsPrincipal user, CancellationToken ct)
     {
         if (!await authorization.IsCurrentTenantAdminAsync(user, ct)) throw new UnauthorizedAccessException();
     }
 
-    public async Task<TaskRuleCatalog> ListAsync(ClaimsPrincipal user, CancellationToken ct, bool initializeDefaults = true)
+    public async Task<TaskRuleCatalog> ListAsync(ClaimsPrincipal user, CancellationToken ct)
     {
         await RequireAdmin(user, ct);
-        await using var session = initializeDefaults ? await factory.OpenAsync(ct) : await factory.OpenReadOnlyAsync(ct);
+        // Listing never invents, enables or modifies a rule.
+        await using var session = await factory.OpenReadOnlyAsync(ct);
         var db = session.Context;
-        if (initializeDefaults)
-        {
-            await using var transaction = await SalesTaskPlanningService.LockAsync(db, ct);
-            await TaskRuleDefaults.EnsureAsync(db, ct);
-            if (settings is not null) await TaskRuleLegacyMigration.EnsureAsync(db,
-                await settings.GetRuleConfigurationAsync(db.CurrentTenantId, user.FindFirstValue("sub"), ct), DateTimeOffset.UtcNow, ct);
-            if (transaction is not null) await transaction.CommitAsync(ct);
-        }
         var rules = await db.SalesRuleDefinitions.AsNoTracking().Where(r => r.AutomationMode == TaskRuleEngine.Mode)
             .OrderBy(r => r.Name).ToArrayAsync(ct);
         return new(rules.Select(TaskRuleEngine.Describe).ToArray(),
@@ -146,7 +139,7 @@ public sealed class TaskRuleService(PlatformTenantDbContextFactory<SalesPlattfor
             var matches = graph.Match(config, now, ct);
             var existing = await db.SalesWorkItems.AsNoTracking().Include(w => w.Relations).ToArrayAsync(ct);
             matchCount = matches.Length;
-            availableIds = TaskRuleGraphEngine.Available(rule, config, matches, existing).Select(r => r.Id).ToHashSet();
+            availableIds = TaskRuleGraphEngine.Available(rule, config, matches, existing, graph, now).Select(r => r.Id).ToHashSet();
             availableCount = availableIds.Count;
             var matchedGroups = config.Groups.Select((group, index) => new { Index = index + 1,
                 Ids = graph.Match(config with { Groups = [group] }, now, ct).Select(r => r.Id).ToHashSet() }).ToArray();
@@ -284,6 +277,10 @@ public static class TaskRuleEndpoints
             catch (ArgumentException ex) { return Results.BadRequest(new { message = ex.Message }); }
             catch (TaskRuleConflictException ex) { return Results.Conflict(new { message = ex.Message }); }
         });
+        group.MapGet("/defaults/preview", async (ClaimsPrincipal user, TaskRuleService service, CancellationToken ct)
+            => Results.Ok(await service.PreviewDefaultsAsync(user, ct)));
+        group.MapPost("/defaults/restore", async (RestoreTaskRuleDefaults input, ClaimsPrincipal user, TaskRuleService service, CancellationToken ct)
+            => Results.Ok(await service.RestoreDefaultsAsync(input, user, ct)));
         group.MapGet("/", async (ClaimsPrincipal user, TaskRuleService service, CancellationToken ct) => Results.Ok(await service.ListAsync(user, ct)));
         group.MapPost("/", async (TaskRuleInput input, ClaimsPrincipal user, TaskRuleService service, CancellationToken ct) => Results.Ok(await service.SaveAsync(null, input, user, ct)));
         group.MapPut("/{id:guid}", async (Guid id, TaskRuleInput input, ClaimsPrincipal user, TaskRuleService service, CancellationToken ct) => Results.Ok(await service.SaveAsync(id, input, user, ct)));

@@ -129,9 +129,9 @@ ownerTests.MapGet("/mine", (ClaimsPrincipal user, SalesTaskPlanningService servi
 ownerTests.MapGet("/issues", (ClaimsPrincipal user, CustomerOwnershipService service, CancellationToken ct) => service.IssuesAsync(user, ct));
 ownerTests.MapDelete("/", (string email, Guid? ownerId, ClaimsPrincipal user, OwnerMappingService service, CancellationToken ct) => service.DeleteAsync(email, user, ct, ownerId));
 ownerTests.MapGet("/worklist", (ClaimsPrincipal user, OwnerMappingService service, PlatformTenantDbContextFactory<SalesPlattformDbContext> factory, CancellationToken ct) =>
-    new WorklistService(factory, service, null!, null!).GetAsync(user, false, ct));
+    new WorklistService(factory, service, null!).GetAsync(user, false, ct));
 ownerTests.MapPost("/snooze/{id:guid}", async (Guid id, ClaimsPrincipal user, OwnerMappingService service, PlatformTenantDbContextFactory<SalesPlattformDbContext> factory, CancellationToken ct) =>
-    await new WorklistService(factory, service, null!, null!).SnoozeAsync(id, new(DateTimeOffset.UtcNow.AddHours(1), false), user, ct) is not null);
+    await new WorklistService(factory, service, null!).SnoozeAsync(id, new(DateTimeOffset.UtcNow.AddHours(1), false), user, ct) is not null);
 app.MapPost("/wire/v1/chat/completions", WireContextProbe.RespondAsync);
 app.MapPost("/v1/chat/completions", (JsonElement request) => new
 {

@@ -1,5 +1,15 @@
 # Arbeitskontext für KI-Agenten
 
+## Aktuelle Übergabe (30.11.2026)
+
+Alle Kontextblätter unter `docs/ki/` enthalten einen aktuellen Abgleich.
+Aufgabenstatus/Zuständigkeiten und Erzeugung/Verteilung laufen im lokalen Code
+alle fünf Minuten. CRM-Crawl-Default bleibt 15 Minuten; vier Stunden sind die
+gewünschte Mandanteneinstellung, hier nicht gespeichert/verifiziert.
+Lokaler Aufgaben-/Regel-/CRM-Gesamtstand und Prüfgrenzen stehen oben in
+`docs/ki/09-deployment-und-betriebsstand.md`. Commit/Push ist kein Deployment.
+Neuere datierte Entscheidungen gehen widersprechenden historischen Einträgen vor.
+
 ## Verbindliche Kontextquellen
 
 Vor Änderungen an der SalesPlattform zuerst lesen:

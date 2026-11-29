@@ -1,5 +1,18 @@
 # Rollen, Ansichten und Berechtigungen
 
+## Kontextabgleich 30.11.2026
+
+Der Aufgabenabgleich verarbeitet auch den importierten Erledigt-Status von CRM-Aufgaben ohne Regelbezug. CRM-Abschlüsse von Regelaufgaben steuern deren lokalen Lebenszyklus nicht; Sales bleibt führend. Admin-Reset und Defaultwiederherstellung sind getrennte ausdrücklich ausgelöste Aktionen. Der normale Abgleich löscht keine Aufgabenhistorie. Der nachfolgende Eintrag beschreibt den neuen Namen und Fünf-Minuten-Takt.
+
+## 30.11.2026: Aufgabenabgleich verständlicher benannt
+
+Der Job `customer-task-ownership` heißt jetzt „Aufgabenstatus und Zuständigkeiten
+abgleichen“. Die Beschreibung nennt den Statusabgleich anhand bereits importierter
+CRM-Daten sowie die Erzeugung passender Bestandskundenaufgaben. Auf Nutzerwunsch
+läuft der feste Zeitplan jetzt alle fünf Minuten (`*/5 * * * *`). Der stündliche
+Sicherheitsabgleich und der manuelle Start bleiben erhalten. Jobschlüssel und
+Verarbeitungslogik bleiben unverändert. Lokal umgesetzt; noch nicht ausgerollt.
+
 ## Konsolidierter Regel- und Zuordnungsstand (28.11.2026)
 
 Implementiert und lokal geprüft: Regeln besitzen `displayName`, Beschreibung und

@@ -1,5 +1,11 @@
 # Datenmodell, Zoho und Synchronisation
 
+## Kontextabgleich 30.11.2026
+
+Vollimport liest ohne Änderungsgrenze, Crawl ab erfolgreichem Modulcursor mit Überlappung. Löschungen werden lokal markiert; Vollimport erkennt fehlende IDs in unterstützten fehlerfrei gelesenen Modulen. E-Mails und Stage-Historien werden im Crawl nur für eingelesene geänderte Eltern geprüft. Hooks ersetzen Sicherheitscrawl und Vollabgleich nicht.
+
+Crawl ist konfigurierbar, Default alle 15 Minuten; gewünschte Mandanteneinstellung vier Stunden (`0 */4 * * *`), hier nicht gespeichert/verifiziert. Vollimport-Default täglich 02:00 Europe/Berlin. Aufgabenexport ist separat und aktualisiert vorher CRM-Benutzer. Nicht regelbasierte Aufgaben synchronisieren Felder/Abschluss in beide Richtungen, Regelaufgaben bleiben Sales-geführt.
+
 ## Diagnose-Wiederholung nach Importfehler (28.10.2026, lokal)
 
 Korrektur zur Dublettenregel vom 19.10.: Ein identischer Diagnose-Aufruf für

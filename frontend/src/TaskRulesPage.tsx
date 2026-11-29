@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useApplicationContext } from '@hammer2fall/identity-platform-react'
+import { TaskRuleDefaultsRestore } from './TaskRuleDefaultsRestore'
 import './teams.css'
 import './taskRules.css'
 import { safeCrmUrl } from './ReportEvidence'
@@ -105,7 +106,19 @@ export function TaskRulesPage() {
   const boundSources = draft ? [{ alias: 'target', source: draft.configuration.source }, ...(draft.configuration.bindings ?? [])] : []
   const sourceFor = (alias: string) => boundSources.find(b => b.alias === alias)?.source
   const availableFields = (alias = 'target') => catalog?.sources?.find(s => s.key === sourceFor(alias))?.fields ?? []
-  const operatorLabel = (key: string) => (({ eq: 'ist', neq: 'ist nicht', gt: 'größer / später als', gte: 'mindestens / ab', lt: 'kleiner / früher als', lte: 'höchstens / bis', contains: 'enthält', olderThan: 'vor mindestens … Tagen', withinDays: 'innerhalb der nächsten … Tage', present: 'vorhanden', missing: 'fehlt' } as Record<string, string>)[key] ?? key)
+  const positiveCaseSource = (alias: string): boolean => {
+    if (alias === 'target') return true
+    const binding = draft?.configuration.bindings?.find(b => b.alias === alias)
+    return !!binding && binding.quantifier === 'any' && positiveCaseSource(binding.from)
+  }
+  const usesCaseSource = (alias: string): boolean =>
+    (draft?.configuration.deduplicationFields ?? []).some(key => key.startsWith(`${alias}.`)) ||
+    (draft?.configuration.bindings ?? []).some(b => b.from === alias && usesCaseSource(b.alias))
+  const caseOptions = boundSources.filter(b => positiveCaseSource(b.alias)).flatMap(b =>
+    availableFields(b.alias).filter(f => f.canDefineCase !== false).map(f =>
+      [b.alias === 'target' ? f.key : `${b.alias}.${f.key}`,
+        `${sourceLabel(b.source)} · ${b.alias === 'target' ? 'Aufgabenquelle' : b.alias}: ${f.name}`]))
+  const operatorLabel = (key: string) => (({ eq: 'ist', neq: 'ist nicht', gt: 'größer / später als', gte: 'mindestens / ab', lt: 'kleiner / früher als', lte: 'höchstens / bis', contains: 'enthält', olderThan: 'vor mindestens … Tagen', withinDays: 'innerhalb der nächsten … Tage', afterDays: 'in mehr als … Tagen', present: 'vorhanden', missing: 'fehlt' } as Record<string, string>)[key] ?? key)
   const graphEditor = !!catalog?.sources?.length && draft?.configuration.schemaVersion === 2
   function upgrade(configuration: Configuration): Configuration {
     if (!catalog?.sources?.length || configuration.schemaVersion === 2) return configuration
@@ -191,11 +204,12 @@ export function TaskRulesPage() {
       <details><summary>Erzeugung und Verteilung</summary>
         <p>Entwurf speichern → Vorschau prüfen → aktivieren. Jeder aktive Filter erzeugt automatisch passende Aufgaben, auch ohne Verteilregel. Filter enthalten weder Zeitplan noch Empfänger oder Tagesmenge. Verteilregeln legen anschließend die Anzahl je Filter fest; ihre Mitarbeiter- oder Zeitraumzuweisung bestimmt die Empfänger.</p>
         <p>Wähle die CRM-Datensätze zur Aufgabenerzeugung und kombiniere Filter auf Kunden, Leads und Deals desselben Kunden. UND-Bedingungen derselben Filterquelle treffen denselben Datensatz; zwischen Gruppen gilt ODER. Fehlende Werte erfüllen „ist nicht“ nicht.</p>
-        <p>Jeder Aufgabenfall erzeugt höchstens eine Aufgabe, auch nach Erledigung. Die ausgewählten Felder bestimmen, wann ein neuer Fall entsteht, etwa bei einem neuen Vertragsende. Offene Aufgaben am selben Datensatz verhindern parallele Aufgaben. Alte Aufgaben bleiben erhalten.</p>
+        <p>Jeder Aufgabenfall erzeugt höchstens eine Aufgabe, auch nach Erledigung. Die ausgewählten Felder bestimmen, wann ein neuer Fall entsteht, etwa bei einem neuen Vertragsende. Unterschiedliche Regeln dürfen gleichzeitig Aufgaben am selben Datensatz erzeugen. Alte Aufgaben bleiben erhalten.</p>
       </details>
       {error && <p role="alert" className="teams-error">{error}</p>}
       {notice && <p role="status">{notice}</p>}
     </section>
+    <TaskRuleDefaultsRestore key={activeTenantId} disabled={busy || !!draft} onRestored={() => { setListRule(null); setListPreview(null); setReload(n => n + 1) }} />
     {!catalog ? <section className="sales-panel"><p role="status">Filter werden geladen …</p>
       <button className="secondary-button" onClick={() => setReload(n => n + 1)}>Erneut laden</button></section>
       : <section className="sales-panel"><h2>Filter für {filterType === 'customer' ? 'Bestandskunden' : 'Nichtbestandskunden'}</h2>
@@ -203,7 +217,6 @@ export function TaskRulesPage() {
           <thead><tr><th>Filter</th><th>CRM-Datenquelle</th><th>Status</th><th>Aktion</th></tr></thead>
           <tbody>{catalog.rules.filter(rule => rule.configuration.scope === filterType).map(rule => <tr key={rule.id}><th scope="row">{rule.displayName}</th>
             <td>{sourceLabel(rule.configuration.source)}
-              {rule.code?.startsWith('DEFAULT-') && <p>Standardfilter · {rule.code}</p>}
               {rule.description && <p>{rule.description}</p>}
               {rule.configuration.source !== 'work-item' && <p>Aufgabenfall: {keyDescription(rule.configuration)}</p>}
               <details><summary>Gespeicherte Filterdefinition</summary><pre className="task-rule-definition">{JSON.stringify(rule.configuration, null, 2)}</pre></details></td>
@@ -259,21 +272,21 @@ export function TaskRulesPage() {
           <p>Für jeden passenden Datensatz entsteht eine Aufgabe. Zusätzliche Bedingungen können alle über die ausgewählten Beziehungen verknüpften Quellen einbeziehen. Es muss vorher keine Aufgabe existieren.</p>
           <fieldset className="task-rule-case" aria-labelledby="generation-key-title">
             <legend id="generation-key-title">Was definiert einen neuen Aufgabenfall?</legend>
-            <p>Die Datensatz-ID ist immer enthalten. Wähle zusätzliche Felder aus den oben gewählten CRM-Daten:</p>
-            {(graphEditor ? availableFields().filter(f => f.canDefineCase !== false).map(f => [f.key, f.name]) : keyOptions(draft.configuration.source)).map(([key, label]) => <label key={key} className="task-rule-confirm">
+            <p>Die Datensatz-ID ist immer enthalten. Wähle fallbestimmende Felder aus der Aufgabenquelle und allen positiv verknüpften Quellen:</p>
+            {(graphEditor ? caseOptions : keyOptions(draft.configuration.source)).map(([key, label]) => <label key={key} className="task-rule-confirm">
               <input type="checkbox" aria-label={`${label} für den Aufgabenfall`} checked={(draft.configuration.deduplicationFields ?? []).includes(key)} onChange={e => config({
                 deduplicationFields: e.target.checked ? [...(draft.configuration.deduplicationFields ?? []), key] : (draft.configuration.deduplicationFields ?? []).filter(field => field !== key),
               })} />{label}</label>)}
             <p><strong>Aufgabenfall: {keyDescription(draft.configuration)}</strong></p>
-            <p>Für jede neue Kombination dieser Werte wird eine Aufgabe erstellt, sobald die Filterbedingungen erfüllt sind. Bereits bearbeitete Kombinationen werden nicht erneut angelegt. Ohne Zusatzfelder entsteht nur einmal eine Aufgabe je Datensatz. Eine noch offene Aufgabe verhindert eine parallele Aufgabe. Leere Feldwerte zählen als eigener Wert.</p>
+            <p>Für jede neue Kombination dieser Werte wird eine Aufgabe erstellt, sobald die Filterbedingungen erfüllt sind. Bereits bearbeitete Kombinationen werden nicht erneut angelegt. Ohne Zusatzfelder entsteht nur einmal eine Aufgabe je Datensatz. Je Regel und Aufgabenfall entsteht eine Aufgabe. Andere Regeln können gleichzeitig Aufgaben am selben Hauptdatensatz erzeugen. Bei verknüpften Quellen zählen die IDs und ausgewählten Werte aller passenden Datensätze samt Beziehungspfad als sortierte Menge. Nur Treffer vollständiger Filtergruppen zählen; die Reihenfolge ist egal. „Kein Treffer“-Quellen liefern keine Fallwerte. Ändert sich der Fall, wird die alte Aufgabe geschlossen. Ist die gesamte Filterbedingung nicht mehr erfüllt, wird sie auch bei unverändertem Schlüssel geschlossen. Leere Feldwerte zählen als eigener Wert.</p>
           </fieldset>
           {graphEditor && <fieldset>
             <legend>Quellen miteinander verknüpfen</legend>
             <p>Jede Beziehung bezieht sich auf denselben Datensatz ihres übergeordneten Alias. „Kein Treffer“ prüft, dass kein verknüpfter Datensatz die Bedingungen erfüllt.</p>
             {(draft.configuration.bindings ?? []).map(b => <div key={b.alias}>
               <strong>{b.alias}: {sourceLabel(sourceFor(b.from) ?? '')} → {sourceLabel(b.source)}</strong> · {b.foreignKey}
-              <select aria-label={`Verknüpfung ${b.alias}`} value={b.quantifier} onChange={e => config({ bindings: draft.configuration.bindings!.map(item => item.alias === b.alias ? { ...item, quantifier: e.target.value as Binding['quantifier'] } : item) })}><option value="any">Mindestens ein Treffer</option><option value="none">Kein Treffer</option></select>
-              <button type="button" disabled={draft.configuration.bindings!.some(child => child.from === b.alias) || draft.configuration.groups.flat().some(c => c.entity === b.alias)} onClick={() => config({ bindings: draft.configuration.bindings!.filter(item => item.alias !== b.alias) })}>Entfernen</button>
+              <select aria-label={`Verknüpfung ${b.alias}`} value={b.quantifier} onChange={e => config({ bindings: draft.configuration.bindings!.map(item => item.alias === b.alias ? { ...item, quantifier: e.target.value as Binding['quantifier'] } : item) })}><option value="any">Mindestens ein Treffer</option><option value="none" disabled={usesCaseSource(b.alias)}>Kein Treffer</option></select>
+              <button type="button" disabled={usesCaseSource(b.alias) || draft.configuration.bindings!.some(child => child.from === b.alias) || draft.configuration.groups.flat().some(c => c.entity === b.alias)} onClick={() => config({ bindings: draft.configuration.bindings!.filter(item => item.alias !== b.alias) })}>Entfernen</button>
             </div>)}
             <label>Ausgehend von <select value={bindingFrom} onChange={e => { setBindingFrom(e.target.value); setBindingLink('') }}>{boundSources.map(b => <option key={b.alias} value={b.alias}>{sourceLabel(b.source)} · {b.alias}</option>)}</select></label>
             <label>Beziehung <select value={bindingLink} onChange={e => setBindingLink(e.target.value)}><option value="">Beziehung auswählen</option>{catalog.links?.filter(l => l.from === sourceFor(bindingFrom)).map(l => <option key={`${l.to}:${l.foreignKey}:${l.reverse}`} value={`${l.to}:${l.foreignKey}:${l.reverse}`}>{sourceLabel(l.to)} · {l.foreignKey} {l.reverse ? '(zugehörige Datensätze)' : '(referenzierter Datensatz)'}</option>)}</select></label>
@@ -319,7 +332,7 @@ export function TaskRulesPage() {
                   {c.field === 'pipeline' ? catalog.pipelines.map(p => <option key={p.id} value={p.id}>{p.name}</option>)
                     : catalog.stages.map(s => <option key={s.id} value={s.id}>{catalog.pipelines.find(p => p.id === s.pipelineId)?.name} → {s.name}</option>)}
                 </select>
-                : <input required aria-label={`Gruppe ${gi + 1}, Bedingung ${ci + 1}: Wert`} type={['olderThan', 'withinDays'].includes(c.operator) ? 'number' : 'text'}
+                : <input required aria-label={`Gruppe ${gi + 1}, Bedingung ${ci + 1}: Wert`} type={['olderThan', 'withinDays', 'afterDays'].includes(c.operator) ? 'number' : 'text'}
                   min={0} max={36500} step={1} maxLength={200} value={c.value} onChange={e => condition(gi, ci, { ...c, value: e.target.value })} />)}
               <button type="button" className="secondary-button" disabled={group.length === 1}
                 aria-label={`Gruppe ${gi + 1}, Bedingung ${ci + 1} entfernen`}

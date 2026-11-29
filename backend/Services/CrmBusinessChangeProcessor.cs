@@ -17,7 +17,6 @@ public sealed class CrmBusinessChangeProcessor(
     ISalesCrmRepositoryFactory repositoryFactory,
     SalesApplicationSettingsService applicationSettings,
     WorklistService worklist,
-    CrmTaskMirrorService taskMirror,
     SalesSnapshotService snapshots,
     SalesNotificationDeliveryService notifications)
     : ICrmBusinessChangeProcessor
@@ -89,70 +88,8 @@ public sealed class CrmBusinessChangeProcessor(
             ? await EvaluateRulesAsync(context, request, changes, actor, cancellationToken)
             : new WorklistEvaluationResult(0, 0, 0, false);
 
-        await context.Logger.InfoAsync(
-            "CRM-Aufgaben werden aus den aktuellen Arbeitsvorgängen gespiegelt.",
-            "CRM-Aufgaben",
-            JsonSerializer.SerializeToElement(new
-            {
-                phase = "crm-task-mirror",
-                status = "started",
-                evaluation.CreatedCount,
-                evaluation.ResolvedCount
-            }),
-            cancellationToken);
-        await context.Progress.ReportAsync(
-            new PlatformJobProgress(
-                Step: "CRM-Aufgaben",
-                Message: "Aktive Arbeitsvorgänge werden mit CRM-Aufgaben abgeglichen.",
-                ProgressPercent: RulesProgressEnd,
-                ItemsProcessed: 0,
-                ItemsTotal: null,
-                ItemsFailed: 0),
-            cancellationToken);
-
-        var taskMirrorResult = await taskMirror.EnsureActiveTasksAsync(
-            context.TenantId,
-            request.ProviderKey,
-            request.ConnectionKey,
-            cancellationToken);
-        var taskMirrorMessage =
-            $"CRM-Aufgaben-Abgleich abgeschlossen: {taskMirrorResult.Created} erstellt, "
-            + $"{taskMirrorResult.Updated} aktualisiert, {taskMirrorResult.Failed} fehlgeschlagen, "
-            + $"{taskMirrorResult.Unchanged} unverändert, "
-            + $"{taskMirrorResult.BaselineEstablished} Baselines gesetzt, "
-            + $"{taskMirrorResult.Skipped} zurückgestellt.";
-        if (taskMirrorResult.HasWarnings)
-        {
-            await context.Logger.WarningAsync(
-                taskMirrorMessage,
-                "CRM-Aufgaben",
-                JsonSerializer.SerializeToElement(taskMirrorResult),
-                cancellationToken);
-        }
-        else
-        {
-            await context.Logger.InfoAsync(
-                taskMirrorMessage,
-                "CRM-Aufgaben",
-                JsonSerializer.SerializeToElement(taskMirrorResult),
-                cancellationToken);
-        }
-
-        await context.Progress.ReportAsync(
-            new PlatformJobProgress(
-                Step: "CRM-Aufgaben",
-                Message: taskMirrorMessage,
-                ProgressPercent: TasksProgressEnd,
-                ItemsProcessed: taskMirrorResult.Created
-                    + taskMirrorResult.Updated
-                    + taskMirrorResult.Unchanged
-                    + taskMirrorResult.BaselineEstablished
-                    + taskMirrorResult.Failed
-                    + taskMirrorResult.Skipped,
-                ItemsTotal: taskMirrorResult.ActiveItems,
-                ItemsFailed: taskMirrorResult.Failed,
-                Details: JsonSerializer.SerializeToElement(taskMirrorResult)),
-            cancellationToken);
+        // Outbound task changes are processed by their own job, not by incoming hooks/imports.
+        var taskMirrorResult = new CrmTaskMirrorResult(0, 0, 0, 0, 0, 0, 0, [], []);
 
         await context.Logger.InfoAsync(
             "Kennzahlen-Snapshot wird aus dem aktuellen Fachmodell neu berechnet.",

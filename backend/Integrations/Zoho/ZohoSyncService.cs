@@ -57,65 +57,12 @@ public sealed class ZohoSyncService(
                 includeItems: true,
                 asNoTracking: false,
                 cancellationToken);
-            var staleRuns = new List<IntegrationSyncRun>();
-            IntegrationSyncRun? blockingRun = null;
+            // Shared's tenant-scoped crm-synchronization group owns mutual exclusion.
+            // Import rows are progress/history, never a second scheduling lock.
+            var reconciled = false;
             foreach (var candidate in activeRuns)
-            {
-                var platformIsActive = await platformJobLiveness.IsActiveAsync(candidate.Id, request.TenantId, cancellationToken);
-                if (platformIsActive)
-                {
-                    blockingRun = candidate;
-                    break;
-                }
-
-                staleRuns.Add(candidate);
-            }
-            if (blockingRun is not null)
-            {
-                var skippedDetails = JsonSerializer.SerializeToElement(new
-                {
-                    provider = adapter.ProviderKey,
-                    skipped = true,
-                    reason = "another_sync_is_active",
-                    blockingRun = new
-                    {
-                        id = blockingRun.Id,
-                        blockingRun.Mode,
-                        blockingRun.Status,
-                        blockingRun.CurrentModule,
-                        blockingRun.RecordsRead,
-                        blockingRun.RecordsWritten,
-                        blockingRun.RecordsFailed,
-                        blockingRun.LeaseUntil,
-                        blockingRun.WorkerId
-                    }
-                });
-                return new CrmSynchronizationResult(
-                    adapter.ProviderKey,
-                    NormalizeMode(request.Mode),
-                    0,
-                    0,
-                    1,
-                    "Der Lauf wurde übersprungen, weil für diesen Mandanten bereits eine CRM-Synchronisation aktiv ist.",
-                    skippedDetails);
-            }
-
-            foreach (var staleRun in staleRuns)
-            {
-                staleRun.Status = "failed";
-                staleRun.CurrentModule = null;
-                staleRun.FinishedAt = now;
-                staleRun.LeaseUntil = null;
-                staleRun.WorkerId = null;
-                staleRun.Error = "Dieser verwaiste CRM-Lauf wurde beim Start eines neuen Plattformjobs beendet, weil der zugehörige Plattformlauf nicht mehr aktiv ist.";
-                foreach (var item in staleRun.Items.Where(item => item.Status is "queued" or "running"))
-                {
-                    item.Status = "failed";
-                    item.FinishedAt = now;
-                    item.Error = staleRun.Error;
-                }
-            }
-            if (staleRuns.Count > 0)
+                reconciled |= await platformJobLiveness.ReconcileAsync(candidate, request.TenantId, now, cancellationToken);
+            if (reconciled)
                 await repository.SaveChangesAsync(cancellationToken);
 
             run = new IntegrationSyncRun
@@ -493,6 +440,29 @@ public sealed class ZohoSyncService(
                 await connectionStore.MarkSyncAsync(cancellationToken);
             await NotifyAsync(publish, run);
             return changes.ToArray();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            run.Status = "cancelled";
+            run.CurrentModule = null;
+            run.FinishedAt = DateTimeOffset.UtcNow;
+            run.LeaseUntil = null;
+            run.WorkerId = null;
+            run.Error = "CRM-Import durch Abbruch der Jobausführung beendet.";
+            foreach (var item in run.Items.Where(item => item.Status is "queued" or "running"))
+            {
+                item.Status = "cancelled";
+                item.FinishedAt = run.FinishedAt;
+                item.Error = run.Error;
+            }
+            // The job token is already cancelled. Persist history with a bounded cleanup token.
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            try { await repository.SaveChangesAsync(cleanup.Token); }
+            catch (Exception error)
+            {
+                logger.LogWarning(error, "Could not close cancelled CRM import {RunId}; a later job will reconcile its history.", run.Id);
+            }
+            throw;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

@@ -638,6 +638,36 @@ public sealed partial class ZohoCrmAdapter(
             BuildRecordUrl("Tasks", externalId, result));
     }
 
+    public async Task DeleteTaskAsync(string externalId, CancellationToken cancellationToken = default)
+    {
+        var rawId = externalId.StartsWith("Tasks:", StringComparison.Ordinal)
+            ? externalId[6..] : externalId;
+        if (string.IsNullOrWhiteSpace(rawId) || rawId.Any(c => c < '0' || c > '9'))
+            throw new ArgumentException("Die CRM-Aufgabe hat keine gültige Tasks-ID.", nameof(externalId));
+        using var response = await SendAsync(HttpMethod.Delete,
+            $"/crm/v8/Tasks/{rawId}?wf_trigger=false", cancellationToken,
+            recordsAffected: 1, returnErrorResponse: true);
+        using var document = await ParseDocumentAsync(response, cancellationToken);
+        if (!IsConfirmedTaskDeletion(document.RootElement, rawId, (int)response.StatusCode))
+            throw new InvalidOperationException($"CRM-Aufgabe {rawId} konnte nicht gelöscht werden (HTTP {(int)response.StatusCode}): {document.RootElement}");
+    }
+
+    internal static bool IsConfirmedTaskDeletion(JsonElement root, string id, int status)
+    {
+        if (status is not (200 or 202 or 207 or 400)
+            || !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array
+            || data.GetArrayLength() != 1) return false;
+        var item = data[0];
+        var code = item.TryGetProperty("code", out var c) ? c.GetString() : null;
+        if (!item.TryGetProperty("details", out var details)
+            || !details.TryGetProperty("id", out var recordId) || recordId.GetString() != id) return false;
+        if (status < 300 && code == "SUCCESS"
+            && item.TryGetProperty("status", out var result) && result.GetString() == "success") return true;
+        // Zoho documents this exact DELETE error as already deleted; safe after an interrupted local commit.
+        return code == "INVALID_DATA" && item.TryGetProperty("message", out var message)
+            && message.GetString() == "record not deleted";
+    }
+
     public async Task UpdateTaskAsync(
         string externalId,
         CrmTaskWriteRequest request,
@@ -688,6 +718,20 @@ public sealed partial class ZohoCrmAdapter(
         }
         if (!string.IsNullOrWhiteSpace(request.Description))
             task["Description"] = request.Description;
+        if (request.Completed is bool completed)
+            task["Status"] = completed ? "Completed" : "Not Started";
+        if (request.Status is not null) task["Status"] = request.Status;
+        if (request.ChangedFields is { } fields)
+        {
+            // Explicit nulls clear fields; omitted fields must not overwrite unrelated CRM changes.
+            var changed = fields.ToHashSet(StringComparer.Ordinal);
+            if (!changed.Contains("Subject")) task.Remove("Subject");
+            if (changed.Contains("Description")) task["Description"] = request.Description;
+            else task.Remove("Description");
+            if (changed.Contains("DueDate")) task["Due_Date"] = request.DueAt?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            else task.Remove("Due_Date");
+            if (!changed.Contains("Status")) task.Remove("Status");
+        }
         if (!string.IsNullOrWhiteSpace(request.OwnerExternalId))
             task["Owner"] = new JsonObject { ["id"] = NormalizeZohoRecordId(request.OwnerExternalId) };
 
@@ -715,6 +759,13 @@ public sealed partial class ZohoCrmAdapter(
             }
         }
 
+        if (request.ChangedFields is { } changedFields)
+        {
+            if (!changedFields.Contains("OwnerExternalId")) task.Remove("Owner");
+            else if (request.OwnerExternalId is null) task["Owner"] = null;
+            if (!changedFields.Contains("TargetExternalId")) { task.Remove("What_Id"); task.Remove("$se_module"); }
+            else if (request.TargetExternalId is null) task["What_Id"] = null;
+        }
         return task;
     }
 
@@ -1102,7 +1153,8 @@ public sealed partial class ZohoCrmAdapter(
         CancellationToken cancellationToken,
         DateTimeOffset? modifiedSince = null,
         HttpContent? content = null,
-        int? recordsAffected = null)
+        int? recordsAffected = null,
+        bool returnErrorResponse = false)
     {
         var token = await tokenService.GetAccessTokenAsync(cancellationToken);
         var endpoint = $"{token.ApiDomain.TrimEnd('/')}{path}";
@@ -1167,7 +1219,7 @@ public sealed partial class ZohoCrmAdapter(
             response.Dispose();
             return new HttpResponseMessage(System.Net.HttpStatusCode.NoContent);
         }
-        if (!response.IsSuccessStatusCode && response.StatusCode != System.Net.HttpStatusCode.NoContent)
+        if (!returnErrorResponse && !response.IsSuccessStatusCode && response.StatusCode != System.Net.HttpStatusCode.NoContent)
         {
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
             var errorStatusCode = (int)response.StatusCode;

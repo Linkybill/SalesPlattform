@@ -16,6 +16,12 @@ using SalesPlattform.Backend.Integrations.Abstractions;
 using SalesPlattform.Backend.Integrations.Zoho;
 
 var checks = 0;
+if (args.Contains("--rule-task-lifecycle"))
+{
+    await RuleTaskLifecycleChecks.Run(Check);
+    Console.WriteLine($"{checks} rule task lifecycle checks passed.");
+    return;
+}
 void Check(bool value, string message)
 {
     if (!value) throw new InvalidOperationException(message);
@@ -561,6 +567,13 @@ await DiagnosticQueueChecks.Run(Check);
 await ImportRegressionChecks.Run(Check);
 await NotificationSdkChecks.Run(Check);
 await InstallationChecks.RunAsync(Check);
+await RuleTaskLifecycleChecks.Run(Check);
+await TaskFeedbackChecks.Run(Check);
+await RuleTaskResetChecks.Run(Check);
+await CrmTaskUserChecks.Run(Check);
+await QueryCaseChecks.Run(Check);
+await RuleArtifactChecks.Run(Check);
+await IndependentRuleChecks.Run(Check);
 await HandoffChecks.RunAsync(Check);
 await HandoffPostgresChecks.RunAsync(Check);
 Console.WriteLine($"Zoho webhook: {checks} checks passed (synthetic data; no live CRM calls).");

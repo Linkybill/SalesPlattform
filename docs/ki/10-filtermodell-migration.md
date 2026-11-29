@@ -1,12 +1,16 @@
 # Einheitliches Filtermodell – Arbeitsstand 29.11.2026
 
+## Kontextabgleich 30.11.2026
+
+Die folgende Altregelplanung ist historisch. Aktuell keine automatische Standardfiltermigration: 40 Definitionen (38 aktiv) ausschließlich über „Defaults wiederherstellen“ mit Vorschau/Bestätigung. Schema-2-Fallfelder unterstützen positive verknüpfte Quellen; unterschiedliche Regeln bearbeiten dasselbe Ziel unabhängig. Maßgeblich: [Regelwerk](03-regelwerk-und-kpis.md) und [Betriebsstand](09-deployment-und-betriebsstand.md).
+
 ## Auftrag
 
 Alle fachlichen Quellen sollen für Aufgabenfilter kombinierbar sein. Der bisherige
 Mechanismus unterstützt nur Kunde/Deal/Lead als kombinierte Filterquellen und
-Vertrag zusätzlich als Aufgabenquelle. Die lokale Arbeitsfassung �berf�hrt R-01 bis R-18 in gespeicherte Filter;
+Vertrag zusätzlich als Aufgabenquelle. Die lokale Arbeitsfassung überführt R-01 bis R-18 in gespeicherte Filter;
 der bisherige fest programmierte Generator wurde aus WorklistService entfernt.
-Das ist noch kein ausgerollter oder funktional gepr�fter Stand.
+Das ist noch kein ausgerollter oder funktional geprüfter Stand.
 
 Ziel: dieselben Quell-, Feld- und Beziehungskataloge für Editor, KI, Vorschau und
 Erzeugung. Bedingungen einer gebundenen Quelle treffen denselben Datensatz;
@@ -47,7 +51,7 @@ Mitarbeiterprüfungen haben keinen Kundenstatus und sind keine Akquiseaufgaben.
 - Derzeit keine Build-/Testausführung und kein Deployment auf Benutzerwunsch.
 
 Status: Quell-/Beziehungskatalog, Graph-Auswertung und Altregel-Migration lokal
-implementiert, noch ohne Build oder funktionale Testausf�hrung. Die Auswertung
-l�dt mandantenisolierte Daten in einen Graphen; sie ist kein frei formulierbarer
-SQL-Editor. Skalierung, vollst�ndige fachliche Gleichwertigkeit und die Bedienung
-aller Eskalationsoptionen sind noch zu pr�fen. Kein Deployment erfolgt.
+implementiert, noch ohne Build oder funktionale Testausführung. Die Auswertung
+lädt mandantenisolierte Daten in einen Graphen; sie ist kein frei formulierbarer
+SQL-Editor. Skalierung, vollständige fachliche Gleichwertigkeit und die Bedienung
+aller Eskalationsoptionen sind noch zu prüfen. Kein Deployment erfolgt.

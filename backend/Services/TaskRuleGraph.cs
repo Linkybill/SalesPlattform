@@ -66,6 +66,7 @@ internal sealed class TaskRuleGraph
             v["stage"] = v.GetValueOrDefault("pipelineStageId");
             v["effectiveActivityAt"] = v.GetValueOrDefault("lastActivityAt") ?? v.GetValueOrDefault("sourceCreatedAt");
             v["effectiveLostAt"] = v.GetValueOrDefault("closingAt") ?? v.GetValueOrDefault("sourceModifiedAt") ?? v.GetValueOrDefault("sourceCreatedAt");
+            v["reactivationAnchorAt"] = new[] { v["effectiveLostAt"] as DateTimeOffset?, v["lastContact"] as DateTimeOffset? }.Max();
             v["effectiveOpenAmount"] = v.GetValueOrDefault("openAmount") ?? v.GetValueOrDefault("amount");
             if (row.Source == "lead") v["workingHoursSinceCreation"] = v.GetValueOrDefault("sourceCreatedAt") is DateTimeOffset created
                 ? (decimal)WorklistService.CalculateWorkingHours(created, now, calendar) : null;
@@ -115,16 +116,62 @@ internal sealed class TaskRuleGraph
         }).ToArray();
     }
 
+    // Canonical set of witnesses from complete matching groups, retaining parent/child correlation.
+    internal string[] CaseValues(TaskRuleConfiguration config, Row target, string key, DateTimeOffset now)
+    {
+        var split = key.IndexOf('.');
+        var alias = key[..split]; var field = key[(split + 1)..];
+        var values = new HashSet<string>(StringComparer.Ordinal);
+        void Visit(Row row, string current, TaskRuleCondition[] group, string path)
+        {
+            if (current == alias)
+                values.Add(JsonSerializer.Serialize(new { path, row.Source, row.Id, value = row.Values.GetValueOrDefault(field) }));
+            foreach (var binding in config.Bindings.Where(b => b.From == current && b.Quantifier == "any"))
+                foreach (var child in Linked(row, binding).Where(r => MatchesNode(r, binding.Alias, group, config.Bindings, now)))
+                    Visit(child, binding.Alias, group, path + "/" + binding.Alias + ":" + child.Id.ToString("D"));
+        }
+        foreach (var group in config.Groups.Where(g => MatchesNode(target, "target", g, config.Bindings, now)))
+            Visit(target, "target", group, "target:" + target.Id.ToString("D"));
+        return values.Order(StringComparer.Ordinal).ToArray();
+    }
+
+    internal string Explain(TaskRuleConfiguration config, Row row, DateTimeOffset now)
+    {
+        var customer = row.Source == "customer" ? row.Id : row.GuidValue("customerId");
+        var isCustomer = customer is Guid id && Rows["deal"].Any(d => d.GuidValue("customerId") == id && d.Values.GetValueOrDefault("status") as string == "won");
+        var notes = new List<string> {
+            $"Kundenbedingung {config.Scope}: {(isCustomer == (config.Scope == "customer") ? "erfüllt" : "nicht erfüllt")}." };
+        for (var index = 0; index < config.Groups.Length; index++)
+        {
+            var group = config.Groups[index];
+            notes.Add($"Bedingungsgruppe {index + 1}: {(MatchesNode(row, "target", group, config.Bindings, now) ? "erfüllt" : "nicht erfüllt")}.");
+            foreach (var condition in group.Where(c => c.Entity == "target"))
+            {
+                var actual = row.Values.GetValueOrDefault(condition.Field);
+                notes.Add($"{condition.Field} {condition.Operator} {condition.Value}: aktueller Wert {JsonSerializer.Serialize(actual)}, "
+                    + (Compare(actual, condition, now) ? "erfüllt" : "nicht erfüllt"));
+            }
+            foreach (var binding in config.Bindings.Where(b => b.From == "target"))
+            {
+                var count = Linked(row, binding).Count(other => MatchesNode(other, binding.Alias, group, config.Bindings, now));
+                notes.Add($"Verknüpfung {binding.Alias} ({binding.Quantifier}): {count} passende Datensätze. "
+                    + string.Join(" UND ", group.Where(c => c.Entity != "target").Select(c => $"{c.Entity}.{c.Field} {c.Operator} {c.Value}")));
+            }
+        }
+        return string.Join("; ", notes);
+    }
+
+    private IEnumerable<Row> Linked(Row row, TaskRuleBinding binding)
+        => Rows[binding.Source].Where(other => binding.ForeignKey == "relation"
+            ? binding.Reverse ? relations.Contains((other.Source, other.Id, row.Source, row.Id)) : relations.Contains((row.Source, row.Id, other.Source, other.Id))
+            : binding.Reverse ? other.GuidValue(binding.ForeignKey) == row.Id : row.GuidValue(binding.ForeignKey) == other.Id);
+
     private bool MatchesNode(Row row, string alias, TaskRuleCondition[] conditions, TaskRuleBinding[] bindings, DateTimeOffset now)
     {
         if (!conditions.Where(c => c.Entity == alias).All(c => Compare(row.Values.GetValueOrDefault(c.Field), c, now))) return false;
         foreach (var binding in bindings.Where(b => b.From == alias))
         {
-            var linked = Rows[binding.Source].Where(other => binding.ForeignKey == "relation"
-                ? binding.Reverse ? relations.Contains((other.Source, other.Id, row.Source, row.Id)) : relations.Contains((row.Source, row.Id, other.Source, other.Id))
-                : binding.Reverse
-                ? other.GuidValue(binding.ForeignKey) == row.Id
-                : row.GuidValue(binding.ForeignKey) == other.Id);
+            var linked = Linked(row, binding);
             var any = linked.Any(other => MatchesNode(other, binding.Alias, conditions, bindings, now));
             if (binding.Quantifier == "none" ? any : !any) return false;
         }
@@ -141,6 +188,7 @@ internal sealed class TaskRuleGraph
         {
             var date = actual is DateTimeOffset instant ? instant : new DateTimeOffset(((DateOnly)actual!).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
             if (condition.Operator == "olderThan") return date <= now.AddDays(-double.Parse(condition.Value, CultureInfo.InvariantCulture));
+            if (condition.Operator == "afterDays") return date > now.AddDays(double.Parse(condition.Value, CultureInfo.InvariantCulture));
             if (condition.Operator == "withinDays") return date >= now && date <= now.AddDays(double.Parse(condition.Value, CultureInfo.InvariantCulture));
             return CompareResult(date.CompareTo(DateTimeOffset.Parse(condition.Value, CultureInfo.InvariantCulture)), condition.Operator);
         }

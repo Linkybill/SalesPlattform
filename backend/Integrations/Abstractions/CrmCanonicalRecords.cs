@@ -212,7 +212,11 @@ public sealed record CrmCanonicalActivity(
     string? Result,
     string? OwnerExternalId,
     IReadOnlyCollection<CrmRecordRelation> Relations)
-    : CrmCanonicalRecord(ProviderKey, ConnectionKey, CrmEntityTypes.Activity, ExternalId, Payload, CreatedAt, ModifiedAt);
+    : CrmCanonicalRecord(ProviderKey, ConnectionKey, CrmEntityTypes.Activity, ExternalId, Payload, CreatedAt, ModifiedAt)
+{
+    public string? Description { get; init; }
+    public DateTimeOffset? TaskDueAt { get; init; }
+}
 
 public sealed record CrmCanonicalAppointment(
     string ProviderKey,

@@ -15,7 +15,7 @@ internal static class TaskRuleGraphValidation
         var aliases = new Dictionary<string, string> { ["target"] = config.Source };
         foreach (var b in config.Bindings)
         {
-            if (string.IsNullOrWhiteSpace(b.Alias) || b.Alias.Length > 80 || aliases.ContainsKey(b.Alias)
+            if (string.IsNullOrWhiteSpace(b.Alias) || b.Alias.Length > 80 || b.Alias.Contains('.') || aliases.ContainsKey(b.Alias)
                 || !aliases.TryGetValue(b.From, out var parent) || b.Quantifier is not ("any" or "none")
                 || !TaskRuleDataCatalog.Links.Any(l => l.From == parent && l.To == b.Source && l.ForeignKey == b.ForeignKey && l.Reverse == b.Reverse))
                 throw new ArgumentException("Quellen müssen über eine gültige Beziehung mit einem vorherigen Alias verbunden werden. Zyklen und freie Kreuzprodukte sind nicht erlaubt.");
@@ -28,7 +28,7 @@ internal static class TaskRuleGraphValidation
             var field = sources[source].Fields.FirstOrDefault(f => f.Key == c.Field);
             if (field is null || !field.Operators.Contains(c.Operator)) throw new ArgumentException("Feld und Operator mit dem gemeinsamen Quellenkatalog abgleichen.");
             if (c.Operator is "present" or "missing") continue;
-            var valid = c.Operator is "olderThan" or "withinDays"
+            var valid = c.Operator is "olderThan" or "withinDays" or "afterDays"
                 ? decimal.TryParse(c.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out var days) && days is >= 0 and <= 36500
                 : field.Kind switch {
                     "number" => decimal.TryParse(c.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out _),
@@ -43,14 +43,30 @@ internal static class TaskRuleGraphValidation
             if (escalation.Conditions is null || escalation.Conditions.Any(c => c.Entity != "target"))
                 throw new ArgumentException("Eskalationskriterien beziehen sich auf die Aufgabenquelle.");
             Validate(config with { Groups = [escalation.Conditions], Bindings = [], Escalation = null,
-                Priority = escalation.Priority, NotificationAudience = escalation.NotificationAudience });
+                DeduplicationFields = [], Priority = escalation.Priority, NotificationAudience = escalation.NotificationAudience });
         }
         if (config.DueOffsetDays is < -36500 or > 36500 || config.DueField is not null
             && !sources[config.Source].Fields.Any(f => f.Key == config.DueField && f.Kind == "date"))
             throw new ArgumentException("Fälligkeit muss ein Datumsfeld der Aufgabenquelle mit gültigem Tagesversatz verwenden.");
+        bool ValidCaseField(string key)
+        {
+            if (string.IsNullOrWhiteSpace(key)) return false;
+            var parts = key.Split('.');
+            var alias = parts.Length == 1 ? "target" : parts[0];
+            var field = parts[^1];
+            if (parts.Length > 2 || !aliases.TryGetValue(alias, out var source)
+                || !sources[source].Fields.Any(f => f.Key == field && f.CanDefineCase)) return false;
+            while (alias != "target")
+            {
+                var binding = config.Bindings.Single(b => b.Alias == alias);
+                if (binding.Quantifier != "any") return false;
+                alias = binding.From;
+            }
+            return true;
+        }
         if (config.DeduplicationFields is null || config.DeduplicationFields.Length > 8
             || config.DeduplicationFields.Distinct().Count() != config.DeduplicationFields.Length
-            || config.DeduplicationFields.Any(key => !sources[config.Source].Fields.Any(f => f.Key == key && f.CanDefineCase)))
-            throw new ArgumentException("Aufgabenfall-Felder müssen aus der Aufgabenquelle stammen, höchstens acht verschiedene Felder.");
+            || config.DeduplicationFields.Any(key => !ValidCaseField(key)))
+            throw new ArgumentException("Höchstens acht verschiedene Fallfelder aus der Aufgabenquelle oder positiv verknüpften Quellen (alias.feld). Kein Treffer-Beziehungen besitzen keine Fallwerte.");
     }
 }

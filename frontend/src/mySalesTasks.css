@@ -45,3 +45,8 @@
 @media (max-width: 760px) {
   .my-tasks-browser { grid-template-columns: minmax(0, 1fr); }
 }
+.my-task-feedback-actions { margin-top: 1rem; }
+.my-task-feedback { margin-top: 1rem; border-top: 1px solid var(--ip-border); padding-top: 1rem; }
+.my-task-feedback label { display: grid; gap: .5rem; font-weight: 600; }
+.my-task-feedback textarea { box-sizing: border-box; width: 100%; resize: vertical; padding: .75rem; border: 1px solid var(--ip-border); border-radius: .5rem; font: inherit; color: var(--ip-text); background: var(--ip-surface-raised); }
+.my-task-feedback .my-task-actions { margin-top: .75rem; }

@@ -84,6 +84,8 @@ public static partial class TaskRuleEngine
         rule.IsEnabled, Read(rule), rule.UpdatedAt, rule.UpdatedBy, rule.Description, rule.Code);
     internal static bool RoutesDirectlyToOwner(string source) => source is not
         ("customer" or "lead" or "deal" or "contract" or "offer" or "order" or "invoice" or "service-case" or "work-item");
+    internal static bool UsesAcquisitionPool(TaskRuleConfiguration config) =>
+        config.Scope == "acquisition" && !RoutesDirectlyToOwner(config.Source);
     public static TaskRuleConfiguration Read(SalesRuleDefinition rule)
     {
         using var json = JsonDocument.Parse(rule.ParametersJson!);
@@ -94,11 +96,11 @@ public static partial class TaskRuleEngine
             var config = json.RootElement.Deserialize<TaskRuleConfiguration>(new JsonSerializerOptions(JsonSerializerDefaults.Web) { PropertyNameCaseInsensitive = true })!;
             return config.Scope == "internal" ? config with { Scope = "acquisition" } : config;
         }
-        var legacy = Text("category") ?? TaskRuleDefaults.Definitions.FirstOrDefault(d => d.Code == rule.Code)?.Configuration.Category ?? "";
+        var legacy = Text("category") ?? "";
         return new TaskRuleConfiguration(Text("source")!, Text("scope") ?? (legacy == "renewal-conversation" ? "customer" : "acquisition"),
             Field("priority").GetInt32(), Field("groups").Deserialize<TaskRuleCondition[][]>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!)
             { Category = legacy, DeduplicationFields = Field("deduplicationFields").ValueKind == JsonValueKind.Undefined
-                ? rule.Code == "DEFAULT-RENEWAL" && Text("source") == "contract" ? ["contractEnd"] : []
+                ? []
                 : Field("deduplicationFields").Deserialize<string[]>()! };
     }
 
@@ -273,12 +275,7 @@ public static partial class TaskRuleEngine
                 && (!contact || w.GenerationLastContactAt == row.LastContactAt)
                 && (!status || w.GenerationStatus == row.Status)
                 && (!pipeline || w.GenerationPipelineId == row.PipelineId)
-                && (!stage || w.GenerationStageId == row.StageId)))
-            && !db.SalesWorkItems.Any(w => (w.Status == "open" || w.Status == "scheduled" || w.Status == "snoozed")
-                && w.WorkItemType.StartsWith(WorkTypePrefix)
-                && w.Relations.Any(r => r.RelationRole == "primary" && r.TargetType == config.Source && r.TargetId == row.Id))
-            && !db.SalesTaskAssignments.Any(a => a.RuleScope != "crm" && a.TargetType == config.Source && a.TargetId == row.Id
-                && db.SalesWorkItems.Any(w => w.Id == a.WorkItemId && (w.Status == "open" || w.Status == "scheduled" || w.Status == "snoozed"))));
+                && (!stage || w.GenerationStageId == row.StageId))));
     }
 
     internal static string GenerationKey(Guid tenant, Guid filter, TaskRuleConfiguration config, TaskRuleRow row)
@@ -300,80 +297,6 @@ public static partial class TaskRuleEngine
     // Called under the existing tenant planning lock. Never performs CRM writes.
     public static async Task<int> MaterializeAsync(SalesPlattformDbContext db, DateTimeOffset now, CancellationToken ct, IReadOnlySet<string>? applicableRules = null)
     {
-        var storedRules = await db.SalesRuleDefinitions.Where(r => r.AutomationMode == Mode).ToArrayAsync(ct);
-        if (storedRules.Any(r => Read(r).SchemaVersion == 2))
-            return await TaskRuleGraphEngine.MaterializeAsync(db, now, ct, applicableRules);
-        var rules = storedRules;
-        if (rules.Length == 0) return 0;
-        var legacyCodes = rules.Select(r => r.Code).ToArray();
-        var existing = await db.SalesWorkItems.Include(w => w.Relations)
-            .Where(w => w.WorkItemType.StartsWith(WorkTypePrefix) && legacyCodes.Contains(w.SourceRuleCode!)
-                && (w.Status == "open" || w.Status == "scheduled" || w.Status == "snoozed")).ToArrayAsync(ct);
-        var assigned = await db.SalesTaskAssignments.Select(a => a.WorkItemId).ToHashSetAsync(ct);
-        foreach (var source in new[] { "lead", "deal", "customer", "contract" })
-        {
-            var targetIds = existing.SelectMany(w => w.Relations).Where(r => r.RelationRole == "primary" && r.TargetType == source)
-                .Select(r => r.TargetId).ToArray();
-            var validIds = await SourceQuery(db, source).Where(r => targetIds.Contains(r.Id)).Select(r => r.Id).ToHashSetAsync(ct);
-            foreach (var work in existing.Where(w => w.Relations.Any(r => r.RelationRole == "primary" && r.TargetType == source && !validIds.Contains(r.TargetId))))
-            {
-                work.Status = "resolved";
-                work.ClosureReason = "custom-rule-target-unavailable";
-                work.UpdatedAt = now;
-            }
-        }
-        foreach (var rule in rules)
-        {
-            var config = Read(rule);
-            var matched = rule.IsEnabled && config.Source != "work-item" ? await Query(db, config, now).Select(r => r.Id).ToHashSetAsync(ct) : [];
-            foreach (var work in existing.Where(w => w.Status != "resolved" && w.SourceRuleCode == rule.Code && !assigned.Contains(w.Id)))
-            {
-                if (rule.IsEnabled
-                    && work.Relations.Any(r => r.RelationRole == "primary" && r.TargetType == config.Source && matched.Contains(r.TargetId))) continue;
-                work.Status = "resolved";
-                work.ClosureReason = "custom-rule-no-longer-matches";
-                work.UpdatedAt = now;
-            }
-        }
-        await db.SaveChangesAsync(ct);
-        var created = 0;
-        var precedingRules = new List<TaskRuleConfiguration>();
-        foreach (var rule in rules.Where(r => r.IsEnabled && Read(r).Source != "work-item" && (applicableRules == null || applicableRules.Contains(r.Code))).OrderByDescending(r => Read(r).Priority).ThenBy(r => r.Id))
-        {
-            var config = Read(rule);
-            var available = Available(db, rule, config, now);
-            foreach (var earlier in precedingRules.Where(c => c.Source == config.Source))
-            {
-                var earlierMatches = Query(db, earlier, now);
-                available = available.Where(row => !earlierMatches.Any(prior => prior.Id == row.Id));
-            }
-            precedingRules.Add(config);
-            // Bounded batches keep the scheduled job responsive; later runs continue with remaining matches.
-            var matches = await available.OrderBy(r => r.Id).Take(500).ToArrayAsync(ct);
-            foreach (var row in matches)
-            {
-                var key = GenerationKey(db.CurrentTenantId, rule.Id, config, row);
-                var id = new Guid(Convert.FromHexString(key)[..16]);
-                var work = new SalesWorkItem { Id = id, TenantId = db.CurrentTenantId,
-                    GenerationKey = key, HasGenerationSnapshot = true, GenerationContractEndAt = row.EndAt,
-                    GenerationLastContactAt = row.LastContactAt, GenerationStatus = row.Status,
-                    GenerationPipelineId = row.PipelineId, GenerationStageId = row.StageId,
-                    Origin = "rule", SourceRuleDefinitionId = rule.Id, SourceRuleVersion = rule.Version,
-                    WorkItemType = WorkTypePrefix + rule.Code, Status = "open",
-                    Title = ($"{rule.Name.Trim()} · {row.Name}") is var title && title.Length > 500 ? title[..500] : title,
-                    Reason = $"Eigene Regel „{rule.Name}“ (Version {rule.Version}). Pipeline: {row.Pipeline ?? "–"}; Stufe: {row.Stage ?? "–"}.",
-                    OwnerId = row.OwnerId, DueAt = now, PriorityScore = config.Priority,
-                    SourceRuleCode = rule.Code, WorkItemChainId = id, CreatedAt = now, UpdatedAt = now,
-                    Relations = [new SalesWorkItemRelation { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId,
-                        WorkItemId = id, TargetType = config.Source, TargetId = row.Id, RelationRole = "primary" }] };
-                work.Events.Add(new SalesWorkItemEvent { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId,
-                    WorkItemId = id, EventType = "custom-rule-created", OccurredAt = now,
-                    DetailsJson = JsonSerializer.Serialize(new { rule.Id, rule.Version, Configuration = config, Target = row }) });
-                db.SalesWorkItems.Add(work);
-                created++;
-            }
-            await db.SaveChangesAsync(ct);
-        }
-        return created;
+        return await TaskRuleGraphEngine.MaterializeAsync(db, now, ct, applicableRules);
     }
 }

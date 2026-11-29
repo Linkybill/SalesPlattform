@@ -411,7 +411,8 @@ public sealed class ZohoCrmRecordMapper : ICrmRecordMapper
             type == "call" && duration is not null ? countsAsConversation : null,
             result,
             ZohoFieldReader.LookupId(record.Payload, "Owner", "owner"),
-            relations);
+            relations) { Description = ZohoFieldReader.String(record.Payload, "Description"),
+                TaskDueAt = type == "task" ? NormalizePlaceholderDate(ZohoFieldReader.DateTimeOffset(record.Payload, "Due_Date")) : null };
     }
 
     private static CrmCanonicalAppointment MapAppointment(CrmExternalRecord record)

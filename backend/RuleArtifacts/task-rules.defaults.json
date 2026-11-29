@@ -1,0 +1,2230 @@
+{
+  "rules": [
+    {
+      "id": "e1475c98-827b-3702-7305-22979a1dbf30",
+      "code": "DEFAULT-COLD-CALL",
+      "enabled": true,
+      "description": "Erzeugt eine Aufgabe für aktive Leads mit Telefonnummer ohne dokumentierten letzten Kontakt. Kunden mit gewonnenem Deal sind ausgeschlossen. Ein vorhandener Arbeitsvorgang ist keine Voraussetzung.",
+      "displayName": "Kaltakquise-Anruf",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "operator": "eq",
+              "value": "true",
+              "entity": "target"
+            },
+            {
+              "field": "lastContact",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            },
+            {
+              "field": "phone",
+              "value": "",
+              "entity": "target",
+              "operator": "present"
+            }
+          ]
+        ],
+        "source": "lead",
+        "priority": 80,
+        "deduplicationFields": [],
+        "schemaVersion": 2,
+        "bindings": []
+      },
+      "caseExplanation": "Datensatz-ID allein: einmaliger Fall.",
+      "exportedVersion": 4
+    },
+    {
+      "id": "bf02aefa-5e3c-ac17-2a7f-4863a9fbd11d",
+      "code": "DEFAULT-FOLLOW-UP",
+      "enabled": false,
+      "description": "Folgeschritte mit Vorgänger sowie Angebots-/Anruf-Folgeaktionen ohne ausstehende Freigabe. Bei Vorgängen ohne Vorgänger darf kein anderer offener Folgeschritt vorliegen. Die höher priorisierten Kategorien werden zuerst geprüft.",
+      "displayName": "Wiedervorlage bearbeiten",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "previousStep",
+              "value": "true",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "requiresApproval",
+              "value": "false",
+              "entity": "target",
+              "operator": "eq"
+            }
+          ],
+          [
+            {
+              "field": "workType",
+              "value": "offer-follow-up",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "requiresApproval",
+              "value": "false",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "otherStep",
+              "value": "false",
+              "entity": "target",
+              "operator": "eq"
+            }
+          ],
+          [
+            {
+              "field": "workType",
+              "value": "call-follow-up",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "requiresApproval",
+              "value": "false",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "otherStep",
+              "value": "false",
+              "entity": "target",
+              "operator": "eq"
+            }
+          ],
+          [
+            {
+              "field": "workType",
+              "value": "call-long-runner",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "requiresApproval",
+              "value": "false",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "otherStep",
+              "value": "false",
+              "entity": "target",
+              "operator": "eq"
+            }
+          ]
+        ],
+        "source": "work-item",
+        "priority": 70,
+        "deduplicationFields": []
+      },
+      "caseExplanation": "Historischer Vorgangsfilter bleibt deaktiviert; erzeugt keine neuen Aufgaben.",
+      "exportedVersion": 4
+    },
+    {
+      "id": "68621d1d-d05b-17c0-b88c-c43068dacc94",
+      "code": "DEFAULT-REACTIVATION",
+      "enabled": true,
+      "description": "Erzeugt eine Aufgabe für aktive Leads mit Telefonnummer, deren letzter dokumentierter Kontakt mindestens 90 Tage zurückliegt. Kunden mit gewonnenem Deal sind ausgeschlossen. Die Kontaktpause ist im Filter editierbar.",
+      "displayName": "Lead-Reaktivierungsanruf",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "operator": "eq",
+              "value": "true",
+              "entity": "target"
+            },
+            {
+              "field": "lastContact",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            },
+            {
+              "field": "phone",
+              "value": "",
+              "entity": "target",
+              "operator": "present"
+            }
+          ]
+        ],
+        "source": "lead",
+        "priority": 90,
+        "deduplicationFields": [
+          "lastContact"
+        ],
+        "schemaVersion": 2,
+        "bindings": []
+      },
+      "caseExplanation": "Kontaktzeitpunkt definiert den neuen Kontaktzyklus statt einmalig je Lead.",
+      "exportedVersion": 4
+    },
+    {
+      "id": "dbceaf74-e8eb-e38c-0d6d-e2403e15091f",
+      "code": "DEFAULT-RENEWAL",
+      "enabled": true,
+      "description": "Offene Bestandskunden-Verträge mit mehr als 30 bis einschließlich 90 Tagen Restlaufzeit. Beim Eintritt in das 30-Tage-Fenster endet dieser Aufgabenfall.",
+      "displayName": "Verlängerungsgespräch",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "operator": "eq",
+              "value": "true",
+              "entity": "target"
+            },
+            {
+              "field": "contractEnd",
+              "value": "90",
+              "entity": "target",
+              "operator": "withinDays"
+            },
+            {
+              "field": "contractEnd",
+              "operator": "afterDays",
+              "value": "30",
+              "entity": "target"
+            }
+          ]
+        ],
+        "source": "contract",
+        "priority": 90,
+        "deduplicationFields": [
+          "contractEnd"
+        ],
+        "schemaVersion": 2,
+        "bindings": [],
+        "dueField": "contractEnd",
+        "dueOffsetDays": 0
+      },
+      "caseExplanation": "Vertrag + Vertragsende + Regel. Gilt ausschließlich bei > 30 und <= 90 Tagen Restlaufzeit, Priorität 90. Bei <= 30 Tagen schließt diese Aufgabe; die dringende Regel erzeugt eine neue.",
+      "exportedVersion": 4
+    },
+    {
+      "id": "3283cd62-9ee2-e391-7ccb-9133b143fefc",
+      "code": "MIG-R-01-lead-acquisition",
+      "enabled": true,
+      "description": "Aus R-01 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Keine automatische CRM-Änderung.",
+      "displayName": "Erneut anrufen · Nichtbestandskunden · Leads",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "callsSinceConversation",
+              "value": "1",
+              "entity": "target",
+              "operator": "gte"
+            },
+            {
+              "field": "callsSinceConversation",
+              "value": "5",
+              "entity": "target",
+              "operator": "lt"
+            }
+          ]
+        ],
+        "source": "lead",
+        "bindings": [],
+        "dueField": "lastPhoneCallAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 14,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [
+          "lastPhoneCallAt",
+          "callsSinceConversation"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus lastPhoneCallAt, callsSinceConversation. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 3
+    },
+    {
+      "id": "7741df52-d843-1bc3-f82d-8c58024bd776",
+      "code": "MIG-R-01-lead-customer",
+      "enabled": true,
+      "description": "Aus R-01 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Keine automatische CRM-Änderung.",
+      "displayName": "Erneut anrufen · Bestandskunden · Leads",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "callsSinceConversation",
+              "value": "1",
+              "entity": "target",
+              "operator": "gte"
+            },
+            {
+              "field": "callsSinceConversation",
+              "value": "5",
+              "entity": "target",
+              "operator": "lt"
+            }
+          ]
+        ],
+        "source": "lead",
+        "bindings": [],
+        "dueField": "lastPhoneCallAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 14,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [
+          "lastPhoneCallAt",
+          "callsSinceConversation"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus lastPhoneCallAt, callsSinceConversation. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "1727c28b-cac8-1982-7a25-8c42fdedf056",
+      "code": "MIG-R-02-lead-acquisition",
+      "enabled": true,
+      "description": "Aus R-02 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "E-Mail-Folgeaktion prüfen · Nichtbestandskunden · Leads",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "callsSinceConversation",
+              "value": "5",
+              "entity": "target",
+              "operator": "eq"
+            }
+          ]
+        ],
+        "source": "lead",
+        "bindings": [],
+        "dueField": "lastPhoneCallAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 14,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "lastPhoneCallAt",
+          "callsSinceConversation"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus lastPhoneCallAt, callsSinceConversation. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 3
+    },
+    {
+      "id": "e3f6142c-024c-3251-b2a8-03a8ea1c0f93",
+      "code": "MIG-R-02-lead-customer",
+      "enabled": true,
+      "description": "Aus R-02 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "E-Mail-Folgeaktion prüfen · Bestandskunden · Leads",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "callsSinceConversation",
+              "value": "5",
+              "entity": "target",
+              "operator": "eq"
+            }
+          ]
+        ],
+        "source": "lead",
+        "bindings": [],
+        "dueField": "lastPhoneCallAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 14,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "lastPhoneCallAt",
+          "callsSinceConversation"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus lastPhoneCallAt, callsSinceConversation. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "9da84214-36fe-1eca-2540-6ac69cdf67a3",
+      "code": "MIG-R-03-lead-acquisition",
+      "enabled": true,
+      "description": "Aus R-03 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Keine automatische CRM-Änderung.",
+      "displayName": "Langläufer bearbeiten · Nichtbestandskunden · Leads",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "callsSinceConversation",
+              "value": "6",
+              "entity": "target",
+              "operator": "gte"
+            },
+            {
+              "field": "callsSinceConversation",
+              "value": "10",
+              "entity": "target",
+              "operator": "lte"
+            }
+          ]
+        ],
+        "source": "lead",
+        "bindings": [],
+        "dueField": "lastPhoneCallAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 30,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [
+          "lastPhoneCallAt",
+          "callsSinceConversation"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus lastPhoneCallAt, callsSinceConversation. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 3
+    },
+    {
+      "id": "65f72f52-6fcb-8056-580c-718e962bed0e",
+      "code": "MIG-R-03-lead-customer",
+      "enabled": true,
+      "description": "Aus R-03 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Keine automatische CRM-Änderung.",
+      "displayName": "Langläufer bearbeiten · Bestandskunden · Leads",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "callsSinceConversation",
+              "value": "6",
+              "entity": "target",
+              "operator": "gte"
+            },
+            {
+              "field": "callsSinceConversation",
+              "value": "10",
+              "entity": "target",
+              "operator": "lte"
+            }
+          ]
+        ],
+        "source": "lead",
+        "bindings": [],
+        "dueField": "lastPhoneCallAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 30,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [
+          "lastPhoneCallAt",
+          "callsSinceConversation"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus lastPhoneCallAt, callsSinceConversation. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "2e5ace36-2b13-e5e2-3c75-c6b38133c418",
+      "code": "MIG-R-04-lead-acquisition",
+      "enabled": true,
+      "description": "Aus R-04 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "Erreichbarkeit klären · Nichtbestandskunden · Leads",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "callsSinceConversation",
+              "value": "10",
+              "entity": "target",
+              "operator": "gt"
+            }
+          ]
+        ],
+        "source": "lead",
+        "bindings": [],
+        "dueField": "lastPhoneCallAt",
+        "priority": 85,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "lastPhoneCallAt",
+          "callsSinceConversation"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus lastPhoneCallAt, callsSinceConversation. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 3
+    },
+    {
+      "id": "cde9616c-ea1c-dde4-2dd3-c2fdb3fd33a1",
+      "code": "MIG-R-04-lead-customer",
+      "enabled": true,
+      "description": "Aus R-04 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "Erreichbarkeit klären · Bestandskunden · Leads",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "callsSinceConversation",
+              "value": "10",
+              "entity": "target",
+              "operator": "gt"
+            }
+          ]
+        ],
+        "source": "lead",
+        "bindings": [],
+        "dueField": "lastPhoneCallAt",
+        "priority": 85,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "lastPhoneCallAt",
+          "callsSinceConversation"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus lastPhoneCallAt, callsSinceConversation. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "3acf096b-9390-0fd1-f367-859ca781f9b9",
+      "code": "MIG-R-05-deal-acquisition",
+      "enabled": true,
+      "description": "Aus R-05 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Keine automatische CRM-Änderung.",
+      "displayName": "Deal ohne Aktivität · Nichtbestandskunden · Deals",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "effectiveActivityAt",
+              "value": "30",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "deal",
+        "bindings": [],
+        "dueField": "effectiveActivityAt",
+        "priority": 60,
+        "escalation": {
+          "priority": 85,
+          "conditions": [
+            {
+              "field": "effectiveActivityAt",
+              "value": "60",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ],
+          "requiresApproval": true,
+          "notificationAudience": "none"
+        },
+        "dueOffsetDays": 30,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [
+          "effectiveActivityAt"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus effectiveActivityAt. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 3
+    },
+    {
+      "id": "b5b3bd7c-4535-cf6b-1b04-79d09531d9a8",
+      "code": "MIG-R-05-deal-customer",
+      "enabled": true,
+      "description": "Aus R-05 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Keine automatische CRM-Änderung.",
+      "displayName": "Deal ohne Aktivität · Bestandskunden · Deals",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "effectiveActivityAt",
+              "value": "30",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "deal",
+        "bindings": [],
+        "dueField": "effectiveActivityAt",
+        "priority": 60,
+        "escalation": {
+          "priority": 85,
+          "conditions": [
+            {
+              "field": "effectiveActivityAt",
+              "value": "60",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ],
+          "requiresApproval": true,
+          "notificationAudience": "none"
+        },
+        "dueOffsetDays": 30,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [
+          "effectiveActivityAt"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus effectiveActivityAt. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "4d94c059-11bc-4cbf-b9f1-c18bb0c912a2",
+      "code": "MIG-R-06-contract-customer",
+      "enabled": true,
+      "description": "Offene Bestandskunden-Verträge mit 0 bis einschließlich 30 Tagen Restlaufzeit. Eigener dringender Aufgabenfall mit Priorität 100; schließt die Vertragsverlängerung ab.",
+      "displayName": "Vertrag verlängern · Bestandskunden · Verträge",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "contractEnd",
+              "value": "30",
+              "entity": "target",
+              "operator": "withinDays"
+            }
+          ]
+        ],
+        "source": "contract",
+        "bindings": [],
+        "dueField": "contractEnd",
+        "priority": 100,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [
+          "contractEnd"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Vertrag + Vertragsende + eigene Regel. Gilt ausschließlich bei 0 bis einschließlich 30 Tagen Restlaufzeit, Priorität 100. Keine Überschneidung mit Verlängerungsgespräch; eigene neue Aufgabe statt Prioritätsänderung der bisherigen.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "5be18cde-9a96-2e6c-df57-de0a4e759859",
+      "code": "MIG-R-07-customer-acquisition",
+      "enabled": true,
+      "description": "Aus R-07 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Keine automatische CRM-Änderung.",
+      "displayName": "Kontakt aufnehmen · Nichtbestandskunden · Kundendatensätze",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "lastContact",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            }
+          ],
+          [
+            {
+              "field": "lastContact",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "customer",
+        "bindings": [],
+        "dueField": null,
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [
+          "lastContact"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus lastContact. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 3
+    },
+    {
+      "id": "a9aa95dd-1b8c-9827-9554-4b260ce77a70",
+      "code": "MIG-R-07-customer-customer",
+      "enabled": true,
+      "description": "Aus R-07 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Keine automatische CRM-Änderung.",
+      "displayName": "Kontakt aufnehmen · Bestandskunden · Kundendatensätze",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "lastContact",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            }
+          ],
+          [
+            {
+              "field": "lastContact",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "customer",
+        "bindings": [],
+        "dueField": null,
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [
+          "lastContact"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus lastContact. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "3b0948c0-a6d0-b368-1ee0-b8781c9b2608",
+      "code": "MIG-R-07-lead-acquisition",
+      "enabled": true,
+      "description": "Aus R-07 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Keine automatische CRM-Änderung.",
+      "displayName": "Kontakt aufnehmen · Nichtbestandskunden · Leads",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "lastContact",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            }
+          ],
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "lastContact",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "lead",
+        "bindings": [],
+        "dueField": null,
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [
+          "lastContact"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus lastContact. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 3
+    },
+    {
+      "id": "8ca0a1ca-bd5f-e537-ee54-e8d7c4462f8f",
+      "code": "MIG-R-07-lead-customer",
+      "enabled": true,
+      "description": "Aus R-07 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Keine automatische CRM-Änderung.",
+      "displayName": "Kontakt aufnehmen · Bestandskunden · Leads",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "lastContact",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            }
+          ],
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "lastContact",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "lead",
+        "bindings": [],
+        "dueField": null,
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [
+          "lastContact"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus lastContact. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "b8ce8a9a-610d-53a5-c000-7cb4691dd9f5",
+      "code": "MIG-R-08-customer-acquisition",
+      "enabled": true,
+      "description": "Aus R-08 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "Zuständigkeit klären · Nichtbestandskunden · Kundendatensätze",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "ownerId",
+              "value": "",
+              "entity": "target",
+              "operator": "present"
+            },
+            {
+              "field": "ownerAssignedAt",
+              "value": "180",
+              "entity": "target",
+              "operator": "olderThan"
+            },
+            {
+              "field": "lastContact",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            },
+            {
+              "field": "isPending",
+              "value": "True",
+              "entity": "request",
+              "operator": "eq"
+            }
+          ],
+          [
+            {
+              "field": "ownerId",
+              "value": "",
+              "entity": "target",
+              "operator": "present"
+            },
+            {
+              "field": "ownerAssignedAt",
+              "value": "180",
+              "entity": "target",
+              "operator": "olderThan"
+            },
+            {
+              "field": "lastContact",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            },
+            {
+              "field": "isPending",
+              "value": "True",
+              "entity": "request",
+              "operator": "eq"
+            }
+          ]
+        ],
+        "source": "customer",
+        "bindings": [
+          {
+            "from": "target",
+            "alias": "request",
+            "source": "owner-change",
+            "reverse": true,
+            "foreignKey": "customerId",
+            "quantifier": "none"
+          }
+        ],
+        "dueField": null,
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "ownerId",
+          "ownerAssignedAt",
+          "lastContact"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Wechsel des Verantwortlichen definiert auch bei gleichem Zuweisungsdatum einen neuen Fall; negative Antragsbeziehung ist nur Bedingung.",
+      "exportedVersion": 3
+    },
+    {
+      "id": "bd7ed1e0-58e9-b175-74a4-8a23cc6fbf3a",
+      "code": "MIG-R-08-customer-customer",
+      "enabled": true,
+      "description": "Aus R-08 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "Zuständigkeit klären · Bestandskunden · Kundendatensätze",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "ownerId",
+              "value": "",
+              "entity": "target",
+              "operator": "present"
+            },
+            {
+              "field": "ownerAssignedAt",
+              "value": "180",
+              "entity": "target",
+              "operator": "olderThan"
+            },
+            {
+              "field": "lastContact",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            },
+            {
+              "field": "isPending",
+              "value": "True",
+              "entity": "request",
+              "operator": "eq"
+            }
+          ],
+          [
+            {
+              "field": "ownerId",
+              "value": "",
+              "entity": "target",
+              "operator": "present"
+            },
+            {
+              "field": "ownerAssignedAt",
+              "value": "180",
+              "entity": "target",
+              "operator": "olderThan"
+            },
+            {
+              "field": "lastContact",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            },
+            {
+              "field": "isPending",
+              "value": "True",
+              "entity": "request",
+              "operator": "eq"
+            }
+          ]
+        ],
+        "source": "customer",
+        "bindings": [
+          {
+            "from": "target",
+            "alias": "request",
+            "source": "owner-change",
+            "reverse": true,
+            "foreignKey": "customerId",
+            "quantifier": "none"
+          }
+        ],
+        "dueField": null,
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "ownerId",
+          "ownerAssignedAt",
+          "lastContact"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Wechsel des Verantwortlichen definiert auch bei gleichem Zuweisungsdatum einen neuen Fall; negative Antragsbeziehung ist nur Bedingung.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "25d2d351-c696-46ce-179d-27313e4f3b6d",
+      "code": "MIG-R-08-deal-acquisition",
+      "enabled": true,
+      "description": "Aus R-08 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "Zuständigkeitsstufe prüfen · Nichtbestandskunden · Deals",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "isOwnerChangeStage",
+              "value": "True",
+              "entity": "stage",
+              "operator": "eq"
+            }
+          ]
+        ],
+        "source": "deal",
+        "bindings": [
+          {
+            "from": "target",
+            "alias": "stage",
+            "source": "stage",
+            "reverse": false,
+            "foreignKey": "pipelineStageId",
+            "quantifier": "any"
+          }
+        ],
+        "dueField": null,
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "pipelineId",
+          "stage.id"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Fall enthält Pipeline und ID der tatsächlich passenden verknüpften Zuständigkeitsstufe.",
+      "exportedVersion": 3
+    },
+    {
+      "id": "d4058242-d59a-1b33-039b-eff507be40c7",
+      "code": "MIG-R-08-deal-customer",
+      "enabled": true,
+      "description": "Aus R-08 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "Zuständigkeitsstufe prüfen · Bestandskunden · Deals",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "isOwnerChangeStage",
+              "value": "True",
+              "entity": "stage",
+              "operator": "eq"
+            }
+          ]
+        ],
+        "source": "deal",
+        "bindings": [
+          {
+            "from": "target",
+            "alias": "stage",
+            "source": "stage",
+            "reverse": false,
+            "foreignKey": "pipelineStageId",
+            "quantifier": "any"
+          }
+        ],
+        "dueField": null,
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "pipelineId",
+          "stage.id"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Fall enthält Pipeline und ID der tatsächlich passenden verknüpften Zuständigkeitsstufe.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "b7d65c9a-2294-c078-e017-6461e6abe689",
+      "code": "MIG-R-08-owner-change-internal",
+      "enabled": true,
+      "description": "Aus R-08 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "Zuständigkeitsantrag prüfen · Zuständigkeitsanträge",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "isPending",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            }
+          ]
+        ],
+        "source": "owner-change",
+        "bindings": [],
+        "dueField": "requestedAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID allein: einmaliger Fall.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "d00d196c-897a-f524-58d0-aa77bbbb73e5",
+      "code": "MIG-R-09-lead-acquisition",
+      "enabled": true,
+      "description": "Aus R-09 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Keine automatische CRM-Änderung.",
+      "displayName": "Lead qualifizieren · Nichtbestandskunden · Leads",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "callsSinceConversation",
+              "value": "0",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "firstActivityAt",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            },
+            {
+              "field": "lastContact",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            },
+            {
+              "field": "lastPhoneCallAt",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            },
+            {
+              "field": "workingHoursSinceCreation",
+              "value": "1",
+              "entity": "target",
+              "operator": "gte"
+            }
+          ]
+        ],
+        "source": "lead",
+        "bindings": [],
+        "dueField": null,
+        "priority": 60,
+        "escalation": {
+          "priority": 90,
+          "conditions": [
+            {
+              "field": "workingHoursSinceCreation",
+              "value": "4",
+              "entity": "target",
+              "operator": "gte"
+            }
+          ],
+          "requiresApproval": true,
+          "notificationAudience": "management"
+        },
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [],
+        "notificationAudience": "owner"
+      },
+      "caseExplanation": "Datensatz-ID allein: einmaliger Fall.",
+      "exportedVersion": 3
+    },
+    {
+      "id": "dabddcbe-8956-97f3-1068-36eceb5224a0",
+      "code": "MIG-R-09-lead-customer",
+      "enabled": true,
+      "description": "Aus R-09 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Keine automatische CRM-Änderung.",
+      "displayName": "Lead qualifizieren · Bestandskunden · Leads",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "callsSinceConversation",
+              "value": "0",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "firstActivityAt",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            },
+            {
+              "field": "lastContact",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            },
+            {
+              "field": "lastPhoneCallAt",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            },
+            {
+              "field": "workingHoursSinceCreation",
+              "value": "1",
+              "entity": "target",
+              "operator": "gte"
+            }
+          ]
+        ],
+        "source": "lead",
+        "bindings": [],
+        "dueField": null,
+        "priority": 60,
+        "escalation": {
+          "priority": 90,
+          "conditions": [
+            {
+              "field": "workingHoursSinceCreation",
+              "value": "4",
+              "entity": "target",
+              "operator": "gte"
+            }
+          ],
+          "requiresApproval": true,
+          "notificationAudience": "management"
+        },
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [],
+        "notificationAudience": "owner"
+      },
+      "caseExplanation": "Datensatz-ID allein: einmaliger Fall.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "acd19a54-d0b9-b447-50b0-257a3b7f7c53",
+      "code": "MIG-R-11-owner-internal",
+      "enabled": true,
+      "description": "Aus R-11 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "Ziel-Pace prüfen · Mitarbeiterziele",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "targetGapPoints",
+              "value": "15",
+              "entity": "target",
+              "operator": "gt"
+            }
+          ]
+        ],
+        "source": "owner",
+        "bindings": [],
+        "dueField": null,
+        "priority": 100,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "currentFiscalYearId"
+        ],
+        "notificationAudience": "management"
+      },
+      "caseExplanation": "Datensatz-ID plus currentFiscalYearId. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "f9418fb5-66de-fd85-3342-bbdacae432e6",
+      "code": "MIG-R-12-appointment-internal",
+      "enabled": true,
+      "description": "Aus R-12 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Keine automatische CRM-Änderung.",
+      "displayName": "Termin absichern · Termine",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "rescheduleCount",
+              "value": "3",
+              "entity": "target",
+              "operator": "gte"
+            }
+          ]
+        ],
+        "source": "appointment",
+        "bindings": [],
+        "dueField": "startsAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [
+          "startsAt",
+          "rescheduleCount"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus startsAt, rescheduleCount. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "61c5097f-aa30-228e-e8db-8eabe842739c",
+      "code": "MIG-R-13-customer-customer",
+      "enabled": true,
+      "description": "Aus R-13 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Keine automatische CRM-Änderung.",
+      "displayName": "Account Care · Bestandskunden · Kundendatensätze",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "lifetimeRevenue",
+              "value": "0",
+              "entity": "target",
+              "operator": "gt"
+            },
+            {
+              "field": "lastPhoneCallAt",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            }
+          ],
+          [
+            {
+              "field": "lifetimeRevenue",
+              "value": "0",
+              "entity": "target",
+              "operator": "gt"
+            },
+            {
+              "field": "lastPhoneCallAt",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "customer",
+        "bindings": [],
+        "dueField": "lastPhoneCallAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 90,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [
+          "lastPhoneCallAt"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Redundante Umsatzbedingung >= 0 entfernt; > 0 bleibt bestehen.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "51ade23f-c43f-cdf3-88e5-c4c8e0d9f516",
+      "code": "MIG-R-14-deal-acquisition",
+      "enabled": true,
+      "description": "Aus R-14 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "Verlorenen Deal reaktivieren · Nichtbestandskunden · Deals",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "status",
+              "value": "lost",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "lossReason",
+              "value": "timing",
+              "entity": "target",
+              "operator": "contains"
+            },
+            {
+              "field": "reactivationAnchorAt",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ],
+          [
+            {
+              "field": "status",
+              "value": "lost",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "lossReason",
+              "value": "budget",
+              "entity": "target",
+              "operator": "contains"
+            },
+            {
+              "field": "reactivationAnchorAt",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ],
+          [
+            {
+              "field": "status",
+              "value": "lost",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "lossReason",
+              "value": "zeit",
+              "entity": "target",
+              "operator": "contains"
+            },
+            {
+              "field": "reactivationAnchorAt",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ],
+          [
+            {
+              "field": "status",
+              "value": "closed_lost",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "lossReason",
+              "value": "timing",
+              "entity": "target",
+              "operator": "contains"
+            },
+            {
+              "field": "reactivationAnchorAt",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ],
+          [
+            {
+              "field": "status",
+              "value": "closed_lost",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "lossReason",
+              "value": "budget",
+              "entity": "target",
+              "operator": "contains"
+            },
+            {
+              "field": "reactivationAnchorAt",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ],
+          [
+            {
+              "field": "status",
+              "value": "closed_lost",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "lossReason",
+              "value": "zeit",
+              "entity": "target",
+              "operator": "contains"
+            },
+            {
+              "field": "reactivationAnchorAt",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "deal",
+        "bindings": [],
+        "dueField": "reactivationAnchorAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 90,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "reactivationAnchorAt"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Wartefrist, Fälligkeit und Fall beziehen sich auf den späteren Abschluss-/Kontaktzeitpunkt. Ein neuer Kundenkontakt beendet den aktuellen Treffer; neuer Fall nach 90 Tagen Pause.",
+      "exportedVersion": 3
+    },
+    {
+      "id": "c5d1aaac-0704-f1d1-1801-ba7ce4b37d5e",
+      "code": "MIG-R-14-deal-customer",
+      "enabled": true,
+      "description": "Aus R-14 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "Verlorenen Deal reaktivieren · Bestandskunden · Deals",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "status",
+              "value": "lost",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "lossReason",
+              "value": "timing",
+              "entity": "target",
+              "operator": "contains"
+            },
+            {
+              "field": "reactivationAnchorAt",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ],
+          [
+            {
+              "field": "status",
+              "value": "lost",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "lossReason",
+              "value": "budget",
+              "entity": "target",
+              "operator": "contains"
+            },
+            {
+              "field": "reactivationAnchorAt",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ],
+          [
+            {
+              "field": "status",
+              "value": "lost",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "lossReason",
+              "value": "zeit",
+              "entity": "target",
+              "operator": "contains"
+            },
+            {
+              "field": "reactivationAnchorAt",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ],
+          [
+            {
+              "field": "status",
+              "value": "closed_lost",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "lossReason",
+              "value": "timing",
+              "entity": "target",
+              "operator": "contains"
+            },
+            {
+              "field": "reactivationAnchorAt",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ],
+          [
+            {
+              "field": "status",
+              "value": "closed_lost",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "lossReason",
+              "value": "budget",
+              "entity": "target",
+              "operator": "contains"
+            },
+            {
+              "field": "reactivationAnchorAt",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ],
+          [
+            {
+              "field": "status",
+              "value": "closed_lost",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "lossReason",
+              "value": "zeit",
+              "entity": "target",
+              "operator": "contains"
+            },
+            {
+              "field": "reactivationAnchorAt",
+              "value": "90",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "deal",
+        "bindings": [],
+        "dueField": "reactivationAnchorAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 90,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "reactivationAnchorAt"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Wartefrist, Fälligkeit und Fall beziehen sich auf den späteren Abschluss-/Kontaktzeitpunkt. Ein neuer Kundenkontakt beendet den aktuellen Treffer; neuer Fall nach 90 Tagen Pause.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "ab24d328-7a8d-1599-5d98-bb6c9cbefc62",
+      "code": "MIG-R-15-service-case-acquisition",
+      "enabled": true,
+      "description": "Aus R-15 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "Servicefall bearbeiten · Nichtbestandskunden · Servicefälle",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "isUrgent",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            }
+          ],
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "dueAt",
+              "value": "0",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ],
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "dueAt",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            },
+            {
+              "field": "openedAt",
+              "value": "2",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "service-case",
+        "bindings": [],
+        "dueField": "dueAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "dueAt"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus dueAt. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 3
+    },
+    {
+      "id": "3c00ea54-44af-cd89-ec98-910697ce32b1",
+      "code": "MIG-R-15-service-case-customer",
+      "enabled": true,
+      "description": "Aus R-15 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "Servicefall bearbeiten · Bestandskunden · Servicefälle",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "isUrgent",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            }
+          ],
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "dueAt",
+              "value": "0",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ],
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "dueAt",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            },
+            {
+              "field": "openedAt",
+              "value": "2",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "service-case",
+        "bindings": [],
+        "dueField": "dueAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "dueAt"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus dueAt. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "cae2764f-8f94-ee14-d504-1a35dab3dc87",
+      "code": "MIG-R-16-offer-acquisition",
+      "enabled": true,
+      "description": "Aus R-16 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Keine automatische CRM-Änderung.",
+      "displayName": "Angebot nachfassen · Nichtbestandskunden · Angebote",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "sentAt",
+              "value": "7",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "offer",
+        "bindings": [],
+        "dueField": "sentAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 7,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [
+          "sentAt"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus sentAt. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 3
+    },
+    {
+      "id": "543544d2-f038-edd7-a4e3-43954776be08",
+      "code": "MIG-R-16-offer-customer",
+      "enabled": true,
+      "description": "Aus R-16 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Keine automatische CRM-Änderung.",
+      "displayName": "Angebot nachfassen · Bestandskunden · Angebote",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "sentAt",
+              "value": "7",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "offer",
+        "bindings": [],
+        "dueField": "sentAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 7,
+        "schemaVersion": 2,
+        "requiresApproval": false,
+        "deduplicationFields": [
+          "sentAt"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus sentAt. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "de5c05bc-5cda-b8d5-c5fc-23b480bd5ab6",
+      "code": "MIG-R-17-order-acquisition",
+      "enabled": true,
+      "description": "Aus R-17 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "Lieferverzug prüfen · Nichtbestandskunden · Aufträge",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "deliveredAt",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            },
+            {
+              "field": "promisedAt",
+              "value": "1",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "order",
+        "bindings": [],
+        "dueField": "promisedAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 1,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "promisedAt"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus promisedAt. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 3
+    },
+    {
+      "id": "85df7e99-5cc2-32fa-6f6b-fc3ca562ba63",
+      "code": "MIG-R-17-order-customer",
+      "enabled": true,
+      "description": "Aus R-17 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "Lieferverzug prüfen · Bestandskunden · Aufträge",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "deliveredAt",
+              "value": "",
+              "entity": "target",
+              "operator": "missing"
+            },
+            {
+              "field": "promisedAt",
+              "value": "1",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "order",
+        "bindings": [],
+        "dueField": "promisedAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 1,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "promisedAt"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus promisedAt. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "aeb45cd0-a412-5173-a97f-196a395ebf3f",
+      "code": "MIG-R-18-invoice-acquisition",
+      "enabled": true,
+      "description": "Aus R-18 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "Überfällige Rechnung prüfen · Nichtbestandskunden · Rechnungen",
+      "configuration": {
+        "scope": "acquisition",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "effectiveOpenAmount",
+              "value": "0",
+              "entity": "target",
+              "operator": "gt"
+            },
+            {
+              "field": "dueAt",
+              "value": "0",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "invoice",
+        "bindings": [],
+        "dueField": "dueAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "dueAt"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus dueAt. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 3
+    },
+    {
+      "id": "70973fe0-5fd5-1082-7622-b3369f74933a",
+      "code": "MIG-R-18-invoice-customer",
+      "enabled": true,
+      "description": "Aus R-18 übernommener Aufgabenfilter. Kriterien, Fallfelder und Fälligkeit sind im Editor änderbar. Die Aufgabe erfordert eine fachliche Freigabe; keine automatische CRM-Änderung.",
+      "displayName": "Überfällige Rechnung prüfen · Bestandskunden · Rechnungen",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "isOpen",
+              "value": "True",
+              "entity": "target",
+              "operator": "eq"
+            },
+            {
+              "field": "effectiveOpenAmount",
+              "value": "0",
+              "entity": "target",
+              "operator": "gt"
+            },
+            {
+              "field": "dueAt",
+              "value": "0",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "invoice",
+        "bindings": [],
+        "dueField": "dueAt",
+        "priority": 60,
+        "escalation": null,
+        "dueOffsetDays": 0,
+        "schemaVersion": 2,
+        "requiresApproval": true,
+        "deduplicationFields": [
+          "dueAt"
+        ],
+        "notificationAudience": "none"
+      },
+      "caseExplanation": "Datensatz-ID plus dueAt. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 2
+    },
+    {
+      "id": "f5900d75-b7bc-4801-9315-67bc848a8372",
+      "code": "USR-f5900d75b7bc4801931567bc848a8372",
+      "enabled": false,
+      "description": null,
+      "displayName": "Bestandskunden kontaktieren",
+      "configuration": {
+        "scope": "customer",
+        "groups": [
+          [
+            {
+              "field": "lastContact",
+              "value": "28",
+              "entity": "target",
+              "operator": "olderThan"
+            }
+          ]
+        ],
+        "source": "customer",
+        "priority": 50,
+        "deduplicationFields": [
+          "lastContact"
+        ],
+        "schemaVersion": 2,
+        "bindings": []
+      },
+      "caseExplanation": "Datensatz-ID plus lastContact. Bedingungen werden unabhängig vom Schlüssel bei jedem Lauf geprüft.",
+      "exportedVersion": 1
+    }
+  ],
+  "tenantId": "5ec8374a-29f5-40c9-973b-6dc02aa4bba6",
+  "schemaVersion": 1,
+  "revision": "2026-11-29-query-cases-2",
+  "description": "Explizit wiederherstellbarer, geprüfter Stand der 40 am 29.11.2026 exportierten UI-Regeln. Kein automatischer Import beim Deployment."
+}

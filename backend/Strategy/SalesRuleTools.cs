@@ -50,7 +50,7 @@ internal sealed partial class SalesOperationsTools
     [McpServerTool(Name = RuleOptions, ReadOnly = true), Description(RuleOptionsInfo)]
     public async Task<object> RuleOptionsAsync(CancellationToken cancellationToken, string? search = null, int offset = 0, string? source = null)
     {
-        var catalog = await rules.ListAsync(User, cancellationToken, initializeDefaults: false);
+        var catalog = await rules.ListAsync(User, cancellationToken);
         search = Search(search);
         offset = Math.Clamp(offset, 0, 1000000);
         var pipelines = catalog.Pipelines.Where(p => search is null || p.Name.Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -99,7 +99,7 @@ internal sealed partial class SalesOperationsTools
                     new { key = "stage", sources = new[] { "deal" } },
                     new { key = "contractEnd", sources = new[] { "contract" } }
                 },
-                semantics = "configuration.deduplicationFields enthält zusätzliche Felder, leer = einmal je Datensatz. Je Wertekombination höchstens eine Aufgabe, auch nach Erledigung. Bei neuem Vertragsende contractEnd verwenden; für erneute Kontaktpause lastContact. Fehlende Werte sind ein eigener Wert, kein Zufallsschlüssel. Werte werden bei Erzeugung gespeichert; offene Aufgaben verhindern parallele Fälle. Keine Wiederholung allein durch Zeitablauf. Änderungen erfordern erneute Vorschau/Aktivierung."
+                semantics = "configuration.deduplicationFields enthält zusätzliche Felder, leer = einmal je Datensatz. Für schemaVersion=2 sind positive verknüpfte Quellen als alias.feld zulässig (Felder aus dem Quellenkatalog). Fallwerte enthalten nur vollständige Abfragetreffer, sortiert mit Datensatz-IDs und Beziehungspfaden. Keine Werte aus none-Beziehungen. Je Wertekombination höchstens eine Aufgabe, auch nach Erledigung. Bei neuem Vertragsende contractEnd verwenden; für erneute Kontaktpause lastContact. Fehlende Werte sind ein eigener Wert, kein Zufallsschlüssel. Werte werden bei Erzeugung gespeichert; andere Regeln am selben Datensatz blockieren diesen Fall nicht. Keine Wiederholung allein durch Zeitablauf. Änderungen erfordern erneute Vorschau/Aktivierung."
             },
             pipelines = pipelines.Skip(offset).Take(50), stages = stages.Skip(offset).Take(50),
             pipelineCount = pipelines.Length, stageCount = stages.Length, offset,
@@ -115,7 +115,7 @@ internal sealed partial class SalesOperationsTools
     public async Task<object> ListRulesAsync(CancellationToken cancellationToken, string? search = null, int offset = 0)
     {
         search = Search(search); offset = Math.Clamp(offset, 0, 1000000);
-        var found = (await rules.ListAsync(User, cancellationToken, initializeDefaults: false)).Rules
+        var found = (await rules.ListAsync(User, cancellationToken)).Rules
             .Where(r => search is null || r.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
                 || r.Description?.Contains(search, StringComparison.OrdinalIgnoreCase) == true).ToArray();
         return new { total = found.Length, offset, nextOffset = offset + 20 < found.Length ? (int?)(offset + 20) : null,
@@ -171,7 +171,7 @@ internal sealed partial class SalesOperationsTools
 
     private async Task<string[]> RuleDetails(string name, string? description, TaskRuleConfiguration config, CancellationToken ct)
     {
-        var catalog = await rules.ListAsync(User, ct, initializeDefaults: false);
+        var catalog = await rules.ListAsync(User, ct);
         string Value(TaskRuleCondition condition) => condition.Field switch {
             "pipeline" => catalog.Pipelines.FirstOrDefault(p => p.Id == Guid.Parse(condition.Value))?.Name ?? condition.Value,
             "stage" => catalog.Stages.FirstOrDefault(s => s.Id == Guid.Parse(condition.Value)) is { } stage

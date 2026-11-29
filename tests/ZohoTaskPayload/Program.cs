@@ -23,6 +23,20 @@ var cases = new (string Type, string Module)[]
     ("order", "Sales_Orders"), ("invoice", "Invoices")
 };
 var checkedCases = 0;
+Check(Build(new CrmTaskWriteRequest("Rule task", null, "Automatic closure", null, null, null)
+    { Completed = true }, false)["Status"]!.GetValue<string>() == "Completed", "Rule closure must update the CRM task status.");
+Check(Build(new CrmTaskWriteRequest("Rule task", null, null, null, null, null)
+    { Completed = false }, false)["Status"]!.GetValue<string>() == "Not Started", "Sales owns the status of rule tasks.");
+checkedCases += 2;
+var patch = Build(new CrmTaskWriteRequest("Unchanged title", null, "Comment", null, null, null)
+    { Status = "Completed", ChangedFields = ["Description", "Status"] }, false);
+Check(patch.Count == 2 && patch["Description"]!.GetValue<string>() == "Comment"
+    && patch["Status"]!.GetValue<string>() == "Completed", "Feedback updates only comment and status.");
+var clear = Build(new CrmTaskWriteRequest("Unchanged", null, null, null, null, null)
+    { ChangedFields = ["Description", "DueDate"] }, false);
+Check(clear.ContainsKey("Description") && clear["Description"] is null && clear.ContainsKey("Due_Date")
+    && clear["Due_Date"] is null && !clear.ContainsKey("Subject"), "Clearing fields uses explicit nulls without rewriting others.");
+checkedCases += 2;
 var matches = typeof(SalesPlattform.Backend.Services.CrmTaskMirrorService).GetMethod("TaskProjectionMatches", BindingFlags.NonPublic | BindingFlags.Static)!;
 var projection = new SalesPlattform.Backend.Services.CrmTaskProjection("Synthetic", "Description", "123", "lead", "456");
 bool Matches(string stored, SalesPlattform.Backend.Services.CrmTaskProjection current)

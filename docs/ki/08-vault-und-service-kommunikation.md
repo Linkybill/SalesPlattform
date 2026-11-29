@@ -1,5 +1,28 @@
 # Vault, App-Settings und Service-Kommunikation
 
+## Kontextabgleich 30.11.2026
+
+Regelaufgabenreset fordert `ZohoCRM.modules.tasks.DELETE`; bestehende OAuth-Verbindungen benötigen gegebenenfalls erneute Autorisierung. Keine Secrets oder Vault-Konfiguration hier geändert.
+
+Jobumbenennung/Fünf-Minuten-Takt liegen ausschließlich in Sales. Shared bleibt unverändert. Die historische Angabe „Plattform behält Scheduling“ gilt nicht für das aktuelle appOwnedJobs-Modell. Unknown blockiert keinen neuen Import; nachfolgende Entscheidung ist verbindlich.
+
+## Jobinstanz entscheidet ueber CRM-Ausfuehrung (29.11.2026, lokal)
+
+Benutzerentscheidung: Importdatensaetze sind Fortschritts-/Historienprotokolle,
+keine zweite Ausfuehrungssperre. Allein die mandantengebundene Jobsteuerung in
+IdentityPlatform.Shared mit ConcurrencyGroup crm-synchronization entscheidet
+ueber parallele Importe. ZohoSyncService entfernt seine zusaetzliche Sperre und
+gleicht alte offene Protokolle anhand der Jobinstanz ab. Cancelled, Revoked und
+Interrupted schliessen offene Protokolle/Module als cancelled; bei anderen
+beendeten Jobs bleiben unvollstaendige Importe als failed erkennbar.
+Unknown laesst das Protokoll unveraendert, bricht aber den neuen Job nicht ab.
+Dies ersetzt ausdruecklich die vorherige Vorgabe, bei unbekanntem Status den
+neuen Import abzubrechen. Normale Jobabbrueche speichern den Importabschluss
+mit separatem begrenztem Cleanup-Token; nach hartem Prozessende erfolgt der
+Abgleich beim naechsten Import. Shared selbst muss hier nicht geaendert werden.
+Regressionen fuer Statusabgleich, Historienerhalt und Idempotenz angepasst.
+Diff geprueft; kein Build/Testlauf, kein Deployment, keine Live-Datenaenderung.
+
 ## Installationsmodus mit lokaler Datenhaltung (04.11.2026, in Integration)
 
 Bei gesetzter `IdentityPlatform:Installation` liegen Kundendaten, App-Settings,

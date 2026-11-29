@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useApplicationContext } from '@hammer2fall/identity-platform-react'
 import './teams.css'
 import './mySalesTasks.css'
@@ -25,6 +25,7 @@ type Task = {
   dueAt?: string | null
   description?: string | null
   status?: string | null
+  canGiveFeedback?: boolean
 }
 type Rule = { code: string; title: string; description: string | null; count: number }
 
@@ -37,6 +38,8 @@ export function MySalesTasksPage() {
   const [selectedRule, setSelectedRule] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(0)
+  const [feedbackNotice, setFeedbackNotice] = useState('')
+  useEffect(() => { setTasks(null); setRules([]); setFeedbackNotice('') }, [activeTenantId])
   useEffect(() => { setPage(0) }, [search, selectedRule, activeTenantId])
 
   useEffect(() => {
@@ -86,6 +89,7 @@ export function MySalesTasksPage() {
         <h1>Meine Aufgaben</h1>
         {activeTenantId && user && <button type="button" className="secondary-button" onClick={() => setRefresh(value => value + 1)}>Aktualisieren</button>}
       </div>
+      {feedbackNotice && <p role="status">{feedbackNotice}</p>}
       {!activeTenantId || !user ? <p>Bitte anmelden und einen Mandanten auswählen.</p>
         : error ? <p className="teams-error" role="alert">Deine Aufgaben konnten nicht geladen werden.</p>
         : tasks === null ? <p role="status">Aufgaben werden geladen …</p>
@@ -113,7 +117,7 @@ export function MySalesTasksPage() {
                 const targetUrl = safeCrmUrl(task.crmUrl)
                 const done = Boolean(task.crmCompletedAt) || task.status === 'completed'
                 const overdue = !done && task.dueAt && new Date(task.dueAt).getTime() < Date.now()
-                return <article className="my-task-card" key={task.id}>
+                return <article className="my-task-card" key={`${activeTenantId}:${task.id}`}>
                   <header><h3>{task.title || 'CRM-Aufgabe ohne Titel'}</h3><span>{done ? 'Erledigt' : task.crmStatus || 'Offen'}{task.isRepresentation && ' · Vertretung'}</span></header>
                   <p className="my-task-source">{task.ruleCode === 'crm:unruled' ? 'Aus dem CRM übernommen · ohne Regelbezug' : `Aufgabenfilter: ${rules.find(rule => rule.code === task.ruleCode)?.title ?? task.ruleCode}`}</p>
                   <dl>
@@ -130,6 +134,12 @@ export function MySalesTasksPage() {
                     {targetUrl && targetUrl !== taskUrl && <a className="secondary-button" href={targetUrl} target="_blank" rel="noopener noreferrer">Zugehörigen Datensatz öffnen ↗</a>}
                     {!taskUrl && <span>Für diese Aufgabe wurde kein CRM-Link übermittelt.</span>}
                   </div>
+                  {task.canGiveFeedback && !done && <TaskFeedbackEditor taskId={task.id} onSaved={action => {
+                    setFeedbackNotice(action === 'complete'
+                      ? 'Aufgabe mit Kommentar erledigt. Die Übertragung ins CRM ist vorgemerkt.'
+                      : 'Rückfrage gespeichert. Die Aufgabe bleibt offen; die Übertragung ins CRM ist vorgemerkt.')
+                    setRefresh(value => value + 1)
+                  }} />}
                 </article>
               })}</div>}
             {visibleTasks.length > 25 && <div className="my-task-pagination">
@@ -141,4 +151,53 @@ export function MySalesTasksPage() {
         </div>}
     </section>
   </main>
+}
+
+function TaskFeedbackEditor({ taskId, onSaved }: { taskId: string; onSaved: (action: 'complete' | 'question') => void }) {
+  const { authorizedFetch } = useApplicationContext()
+  const [action, setAction] = useState<'complete' | 'question' | null>(null)
+  const [text, setText] = useState('')
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID())
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
+  async function save(event: React.FormEvent) {
+    event.preventDefault()
+    if (!action || busy || !text.trim()) return
+    const controller = new AbortController()
+    pending.current = controller
+    setBusy(true); setError('')
+    try {
+      const response = await authorizedFetch(`/api/sales-tasks/mine/${taskId}/feedback`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+        body: JSON.stringify({ requestId, action, text: text.trim() }),
+      })
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null) as { message?: string } | null
+        throw new Error(detail?.message ?? 'Der Vermerk konnte nicht gespeichert werden. Bitte erneut versuchen.')
+      }
+      if (!controller.signal.aborted) { onSaved(action); setAction(null); setText(''); setRequestId(crypto.randomUUID()) }
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Speichern fehlgeschlagen.')
+    } finally {
+      if (!controller.signal.aborted) setBusy(false)
+    }
+  }
+  if (!action) return <div className="my-task-actions my-task-feedback-actions">
+    <button type="button" className="primary-button" onClick={() => { setAction('complete'); setError('') }}>Erledigt mit Kommentar</button>
+    <button type="button" className="secondary-button" onClick={() => { setAction('question'); setError('') }}>Rückfrage stellen</button>
+  </div>
+  return <form className="my-task-feedback" onSubmit={save}>
+    <label>{action === 'complete' ? 'Kommentar zum Abschluss' : 'Rückfrage zur Aufgabe'}
+      <textarea required maxLength={4000} rows={4} disabled={busy} value={text}
+        onChange={event => { setText(event.target.value); setRequestId(crypto.randomUUID()) }} />
+    </label>
+    {action === 'question' && <p>Die Rückfrage wird als Vermerk ins CRM übertragen. Die Aufgabe bleibt offen.</p>}
+    {error && <p role="alert" className="teams-error">{error}</p>}
+    <div className="my-task-actions">
+      <button type="submit" className="primary-button" disabled={busy || !text.trim()}>{busy ? 'Wird gespeichert …' : action === 'complete' ? 'Als erledigt speichern' : 'Rückfrage speichern'}</button>
+      <button type="button" className="secondary-button" disabled={busy} onClick={() => { setAction(null); setText(''); setRequestId(crypto.randomUUID()) }}>Abbrechen</button>
+    </div>
+  </form>
 }

@@ -1,5 +1,9 @@
 # Report-Umsetzung nach Spezifikation und Screenshots
 
+## Kontextabgleich 30.11.2026
+
+Keine neue Reportfunktion oder visuelle Live-Abnahme. Status/Zuständigkeiten werden auf importierten Daten alle fünf Minuten abgeglichen; CRM-Daten kommen per Hook/Crawl/Vollimport. Verschiedene Regelaufgaben am selben Ziel sind zulässig, erledigte Aufgaben bleiben historisch. Der zusätzliche Reports-Test startete wegen fehlender Shared-Assembly nicht. Frühere Reportabnahmen sind kein Nachweis für den neuen Aufgabenstand; siehe [Betriebsstand](09-deployment-und-betriebsstand.md).
+
 Stand: 09.10.2026. Code-Revision 6a798cc mit Release 37974521619 erfolgreich ausgerollt; öffentliche Report-Dateien bestätigt. Release-Nachweis im Betriebsstand.
 
 ## Einstieg in der bestehenden Oberfläche

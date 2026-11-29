@@ -1,5 +1,11 @@
 # Integrationsarchitektur
 
+## Kontextabgleich 30.11.2026
+
+App-eigene Jobs liegen im Sales-Backend; Shared liefert Scheduler, Worker und API, Daten liegen in der App-Datenbank. Jobinstanz/ConcurrencyGroup steuern CRM-Ausführung, nicht eine zusätzliche Importprotokollsperre. Verwaiste Protokolle werden anhand terminaler Jobzustände abgeschlossen; Unknown blockiert keinen neuen Lauf.
+
+Status-/Zuständigkeitsabgleich und Aufgabenverteilung laufen fest alle fünf Minuten. Die Planungssperre schützt lokale Aufgabenmutationen. Crawl, Vollimport, Hookverarbeitung, Export und manueller Regelreset verwenden `crm-synchronization`. Kein neues Shared-Paket für diese Änderungen erforderlich.
+
 ## Bestandskunden-Zuständigkeitsabgleich
 
 Migration `ReconcileCustomerOwnership` ergänzt `CustomerId`, `AssignmentOwnerId`,

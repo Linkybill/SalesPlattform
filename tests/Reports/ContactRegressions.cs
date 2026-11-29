@@ -85,7 +85,7 @@ public static class ContactRegressions
             ((IPlatformTenantDbContext)other).SetPlatformTenant(otherTenant, true);
             Check((await other.SalesCustomers.SingleAsync()).LastContactAt == now, "Repair must not modify another tenant's contact markers.");
         }
-        var worklist = new WorklistService(null!, null!, null!, null!);
+        var worklist = new WorklistService(null!, null!, null!);
         typeof(WorklistService).GetField("activeContext", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(worklist, db);
         var ruleConstructor = typeof(SalesRuleConfiguration).GetConstructors().Single(c => c.GetParameters().Length > 1);
         var configuration = (SalesRuleConfiguration)ruleConstructor.Invoke(ruleConstructor.GetParameters()

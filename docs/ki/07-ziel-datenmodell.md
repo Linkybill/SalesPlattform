@@ -1,5 +1,11 @@
 # Ziel-Datenmodell der SalesPlattform
 
+## Kontextabgleich 30.11.2026
+
+Lokale Migrationen `20261129160000_SyncTaskFeedback` und `20261129170000_RuleTaskReset`: Aktivitätsbeschreibung/Fälligkeit und Reset-Löschmarker an Integrationslinks. Nicht regelbasierte Aufgaben verwenden einen Feldabgleichsstand; Regelaufgaben besitzen Fallidentität/Abschlussgründe. Reset-Links bleiben als Integrationshistorie erkennbar.
+
+Defaultregeln sind ein versioniertes Datei-Artefakt mit expliziter Wiederherstellung, keine automatische Datenmigration. Zieldatenbankausführung in diesem Auftrag nicht geprüft; siehe [Betriebsstand](09-deployment-und-betriebsstand.md).
+
 ## App-eigene Jobdaten
 
 `app_job_schedules` enthält mandantenbezogene Cron-Konfiguration,

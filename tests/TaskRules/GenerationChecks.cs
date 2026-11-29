@@ -28,7 +28,9 @@ internal static class GenerationChecks
         var versions = definitions.ToDictionary(p => p.Key, p => p.Value.Version);
         await TaskRuleDefaults.EnsureAsync(db, default);
         check(definitions.All(p => p.Value.Version == versions[p.Key]), "Default conversion is idempotent.");
-        var customer = new SalesCustomer { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, Name = "Bestand" };
+        var owner = new SalesOwner { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, DisplayName = "CRM owner" };
+        db.Add(owner);
+        var customer = new SalesCustomer { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, Name = "Bestand", OwnerId = owner.Id };
         var prospect = new SalesCustomer { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, Name = "Interessent" };
         db.AddRange(customer, prospect, new SalesDeal { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId,
             Name = "Abschluss", CustomerId = customer.Id, Status = "won" });
@@ -36,13 +38,27 @@ internal static class GenerationChecks
             CustomerId = customerId, ContractNumber = Guid.NewGuid().ToString(), Status = "active", EndAt = now.AddDays(days) };
         var renewal = Contract(customer.Id, 30);
         db.AddRange(renewal, Contract(customer.Id, -1), Contract(customer.Id, 120), Contract(prospect.Id, 30));
-        var cold = new SalesLead { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, Name = "Neu", Phone = "123" };
+        var cold = new SalesLead { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, Name = "Neu", Phone = "123", OwnerId = owner.Id };
         var stale = new SalesLead { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, Name = "Inaktiv", Phone = "123", LastContactAt = now.AddDays(-100) };
         db.AddRange(cold, stale);
         await db.SaveChangesAsync();
         check(!await db.SalesWorkItems.AnyAsync() && !await db.SalesTaskGoalPlans.AnyAsync(), "Generation starts without existing tasks or distribution rules.");
         check(await TaskRuleEngine.MaterializeAsync(db, now, default) == 3, "CRM defaults create cold, reactivation and renewal tasks independently of plans.");
         var work = await db.SalesWorkItems.Include(w => w.Relations).ToArrayAsync();
+        check(work.Single(w => w.SourceRuleCode == "DEFAULT-COLD-CALL").OwnerId == null
+            && !await db.SalesTaskAssignments.AnyAsync(), "Acquisition generation ignores CRM ownership and leaves assignment to distribution.");
+        check(work.Single(w => w.SourceRuleCode == "DEFAULT-RENEWAL").OwnerId == owner.Id,
+            "Customer generation retains CRM ownership.");
+        var graphLead = new SalesLead { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId,
+            Name = "Graph acquisition", Phone = "456", OwnerId = owner.Id };
+        db.Add(graphLead); await db.SaveChangesAsync();
+        check(await TaskRuleGraphEngine.MaterializeAsync(db, now, default) == 1,
+            "Graph generation creates an additional acquisition task.");
+        var graphWork = await db.SalesWorkItems.SingleAsync(w => w.Relations.Any(r => r.TargetId == graphLead.Id));
+        check(graphWork.OwnerId == null, "Graph acquisition generation does not copy the CRM owner.");
+        await TaskRuleGraphEngine.MaterializeAsync(db, now, default);
+        check(graphWork.OwnerId == null, "Graph reevaluation leaves acquisition ownership unassigned.");
+        graphWork.Status = "completed"; await db.SaveChangesAsync();
         check(work.Single(w => w.SourceRuleCode == "DEFAULT-RENEWAL").Relations.Single().TargetId == renewal.Id,
             "Renewal uses real contract dates and excludes expired, distant and acquisition contracts.");
         check(await TaskRuleEngine.MaterializeAsync(db, now, default) == 0, "Running generation again does not duplicate the pool.");
@@ -66,7 +82,7 @@ internal static class GenerationChecks
             && firstRenewal.GenerationKey != secondRenewal.GenerationKey, "Completed history and its snapshot stay immutable; new occurrence has a different identity.");
         check(await TaskRuleEngine.MaterializeAsync(db, now.AddDays(300), default) == 0, "Repeated runs cannot duplicate the new occurrence.");
         renewal.EndAt = now.AddDays(370); await db.SaveChangesAsync();
-        check(!await TaskRuleEngine.Available(db, renewalRule, renewalConfig, now.AddDays(300)).AnyAsync(), "Changing the key while a task remains open cannot create a parallel task.");
+        check(await TaskRuleEngine.Available(db, renewalRule, renewalConfig, now.AddDays(300)).AnyAsync(), "A different case key is available even while the previous case is open.");
         secondRenewal.Status = "completed"; await db.SaveChangesAsync();
         check(await TaskRuleEngine.Available(db, renewalRule, renewalConfig, now.AddDays(300)).CountAsync() == 1,
             "Preview exposes a new occurrence after the previous one completes.");

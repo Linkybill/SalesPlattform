@@ -82,7 +82,12 @@ public sealed record CrmTaskWriteRequest(
     string? Description,
     string? OwnerExternalId,
     string? TargetEntityType,
-    string? TargetExternalId);
+    string? TargetExternalId)
+{
+    public bool? Completed { get; init; }
+    public string? Status { get; init; }
+    public string[]? ChangedFields { get; init; }
+}
 
 public sealed record CrmTaskWriteResult(
     string Provider,
@@ -125,6 +130,9 @@ public interface ICrmAdapter
     Task<CrmTaskWriteResult> CreateTaskAsync(
         CrmTaskWriteRequest request,
         CancellationToken cancellationToken = default);
+
+    Task DeleteTaskAsync(string externalId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("Dieser CRM-Adapter unterstützt keine Aufgabenlöschung.");
 
     Task UpdateTaskAsync(
         string externalId,

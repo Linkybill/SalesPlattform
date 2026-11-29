@@ -45,7 +45,7 @@ public static class TaskRuleDataCatalog
         .ToArray();
     public static string[] Operators(string kind) => kind switch {
         "number" => ["eq", "neq", "gt", "gte", "lt", "lte", "present", "missing"],
-        "date" => ["olderThan", "withinDays", "eq", "gt", "gte", "lt", "lte", "present", "missing"],
+        "date" => ["olderThan", "withinDays", "afterDays", "eq", "gt", "gte", "lt", "lte", "present", "missing"],
         "text" => ["eq", "neq", "contains", "present", "missing"],
         _ => ["eq", "neq", "present", "missing"]
     };
@@ -62,6 +62,7 @@ public static class TaskRuleDataCatalog
         if (source == "contract") yield return new("contractEnd", "Vertragsende", "date", Operators("date"));
         if (source == "deal") {
             yield return new("effectiveActivityAt", "Letzte Aktivität, ersatzweise Erstellung", "date", Operators("date"));
+            yield return new("reactivationAnchorAt", "Letzter Abschluss oder Kundenkontakt", "date", Operators("date"));
             yield return new("effectiveLostAt", "Abschluss, ersatzweise Änderung/Erstellung", "date", Operators("date"));
             yield return new("pipeline", "Pipeline-ID", "id", Operators("id"));
             yield return new("stage", "Stufen-ID", "id", Operators("id"));

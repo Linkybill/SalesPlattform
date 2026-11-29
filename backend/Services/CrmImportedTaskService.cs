@@ -13,7 +13,7 @@ internal static class CrmImportedTaskService
     {
         var activities = await db.SalesActivities.Include(a => a.Relations)
             .Where(a => a.ActivityType == "task" && a.SourceDeletedAt == null).ToDictionaryAsync(a => a.Id, ct);
-        var links = await db.IntegrationEntityLinks.Where(l => l.EntityType == CrmEntityTypes.Activity && l.SourceDeletedAt == null).ToArrayAsync(ct);
+        var links = await db.IntegrationEntityLinks.Where(l => l.EntityType == CrmEntityTypes.Activity && l.SourceDeletedAt == null && l.TaskResetDeletedAt == null).ToArrayAsync(ct);
         var works = await db.SalesWorkItems.Include(w => w.Relations).ToDictionaryAsync(w => w.Id, ct);
         var assignments = await db.SalesTaskAssignments.ToDictionaryAsync(a => a.WorkItemId, ct);
         var activeOwners = (await db.SalesOwners.Where(o => o.IsActive && o.SourceDeletedAt == null).Select(o => o.Id).ToArrayAsync(ct)).ToHashSet();
@@ -22,7 +22,7 @@ internal static class CrmImportedTaskService
             if (!activities.TryGetValue(link.InternalEntityId, out var activity)) continue;
             SalesWorkItem? work = link.WorkItemId is Guid id ? works.GetValueOrDefault(id) : null;
             // A round-trip of our own exported task retains its original filter and version.
-            if (work is not null && work.Origin != "crm") continue;
+            if (work is not null && work.Origin == "rule") continue;
             if (work is null)
             {
                 var workId = Guid.NewGuid();
@@ -36,11 +36,13 @@ internal static class CrmImportedTaskService
                     WorkItemId = work.Id, EventType = "crm-task-imported", OccurredAt = now, ActorSubject = "system:crm-import" });
             }
             work.Title = activity.Subject ?? "CRM-Aufgabe";
+            work.Reason = activity.Description;
             work.OwnerId = activity.OwnerId;
-            work.DueAt = activity.OccurredAt;
+            work.DueAt = activity.TaskDueAt;
             var completed = CrmTaskStatus.IsCompleted(activity.Result);
             work.Status = completed ? "completed" : "open";
             work.CompletedAt = completed ? work.CompletedAt ?? activity.SourceModifiedAt ?? now : null;
+            if (!completed) work.CompletedBy = null;
             work.UpdatedAt = now;
             var relation = activity.Relations.OrderByDescending(r => r.RelationRole == "primary").ThenBy(r => r.Id).FirstOrDefault();
             var targetType = relation?.TargetType ?? "activity";

@@ -35,7 +35,12 @@ public sealed record CrmTaskProjection(
     string? Description,
     string? OwnerExternalId,
     string? TargetEntityType,
-    string? TargetExternalId);
+    string? TargetExternalId)
+{
+    public bool? Completed { get; init; }
+    public string? Status { get; init; }
+    public string? DueDate { get; init; }
+}
 
 /// <summary>
 /// Mirrors active Sales work-item occurrences as CRM Tasks. The CRM RemoteId
@@ -46,13 +51,17 @@ public sealed class CrmTaskMirrorService(
     CrmAdapterRegistry adapters,
     ILogger<CrmTaskMirrorService> logger)
 {
+    internal static bool HasValidOwner(Guid? localOwnerId, string? externalId, IReadOnlySet<string> activeIds)
+        => externalId is null ? localOwnerId is null : activeIds.Contains(externalId);
+
     private static readonly string[] ActiveStatuses = ["open", "scheduled", "snoozed"];
 
     public async Task<CrmTaskMirrorResult> EnsureActiveTasksAsync(
         Guid tenantId,
         string? providerKey = null,
         string connectionKey = "default",
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlySet<string>? activeOwnerIds = null)
     {
         var adapter = providerKey is null
             ? await adapters.ResolveCurrentAsync(cancellationToken)
@@ -62,8 +71,9 @@ public sealed class CrmTaskMirrorService(
         var now = DateTimeOffset.UtcNow;
         var items = await db.SalesWorkItems
             .Include(item => item.Relations)
-            .Where(item => item.TenantId == tenantId && item.Origin != "crm" && ActiveStatuses.Contains(item.Status))
-            .Where(item => !item.Relations.Any(relation => relation.TargetType == CrmEntityTypes.Lead &&
+            .Where(item => item.TenantId == tenantId
+                && (ActiveStatuses.Contains(item.Status) || item.Status == "completed" || item.Status == "resolved"))
+            .Where(item => item.Origin == "rule" || !item.Relations.Any(relation => relation.TargetType == CrmEntityTypes.Lead &&
                 db.SalesLeads.Any(lead => lead.TenantId == tenantId && lead.Id == relation.TargetId &&
                     (!lead.IsActive || lead.SourceDeletedAt != null))))
             .OrderBy(item => item.CreatedAt)
@@ -84,6 +94,8 @@ public sealed class CrmTaskMirrorService(
             .ToArrayAsync(cancellationToken))
             .GroupBy(link => link.WorkItemId!.Value)
             .ToDictionary(group => group.Key, group => group.OrderByDescending(link => link.LastSeenAt).First());
+        var activityIds = existingLinks.Values.Select(l => l.InternalEntityId).ToArray();
+        var activities = await db.SalesActivities.Where(a => activityIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, cancellationToken);
         var createdCount = 0;
         var updatedCount = 0;
         var unchangedCount = 0;
@@ -96,8 +108,12 @@ public sealed class CrmTaskMirrorService(
 
         foreach (var item in items)
         {
+            // A case that ended before its first export does not need a new CRM task.
+            if (item.Status == "resolved" && !existingLinks.ContainsKey(item.Id)) continue;
+            if (item.Origin == "crm" && !existingLinks.ContainsKey(item.Id)) continue;
             var relation = item.Relations.FirstOrDefault(candidate => candidate.RelationRole == "primary")
                 ?? item.Relations.FirstOrDefault();
+            if (item.Origin != "rule" && relation?.TargetType == "activity") relation = null;
             var targetLink = relation is null
                 ? null
                 : await db.IntegrationEntityLinks
@@ -124,7 +140,7 @@ public sealed class CrmTaskMirrorService(
                     .Select(link => link.ExternalId)
                     .FirstOrDefaultAsync(cancellationToken);
 
-            if (relation is not null && targetLink is null)
+            if (relation is not null && targetLink is null && !existingLinks.ContainsKey(item.Id))
             {
                 skippedCount++;
                 var message = $"Ziel {relation.TargetType}/{relation.TargetId} besitzt keine aktive CRM-Remote-ID.";
@@ -144,17 +160,38 @@ public sealed class CrmTaskMirrorService(
 
             var request = new CrmTaskWriteRequest(
                 item.Title,
-                null,
+                item.Origin == "rule" ? null : item.DueAt,
                 item.Reason,
                 ownerExternalId,
                 relation?.TargetType,
-                targetLink?.ExternalId);
+                targetLink?.ExternalId) {
+                    Completed = item.Origin == "rule" ? item.Status == "resolved" : null,
+                    Status = item.Origin == "rule" ? null : existingLinks.TryGetValue(item.Id, out var activityLink)
+                        && activities.TryGetValue(activityLink.InternalEntityId, out var importedActivity) ? importedActivity.Result ?? "Not Started"
+                        : item.Status == "completed" ? "Completed" : "Not Started" };
+            if (item.Origin != "rule" && existingLinks.TryGetValue(item.Id, out var baselineLink)
+                && CrmTaskFields.Read(baselineLink.LastOutboundTaskProjectionJson) is { } baseline)
+            {
+                // An unresolved local lookup is not an employee request to clear the CRM lookup.
+                if (item.OwnerId is null) request = request with { OwnerExternalId = baseline.OwnerExternalId };
+                if (targetLink is null) request = request with {
+                    TargetEntityType = baseline.TargetEntityType, TargetExternalId = baseline.TargetExternalId };
+            }
+            if (activeOwnerIds is not null && !HasValidOwner(item.OwnerId, request.OwnerExternalId, activeOwnerIds))
+            {
+                skippedCount++;
+                var message = "Der zugeordnete CRM-Verantwortliche fehlt im aktuellen aktiven Benutzerbestand. Bitte die Benutzerzuordnung prüfen.";
+                failures.Add(new CrmTaskMirrorFailure(item.Id, message));
+                decisions.Add(new CrmTaskMirrorDecision(item.Id, item.Title, "skipped",
+                    existingLinks.GetValueOrDefault(item.Id)?.ExternalId, message));
+                continue;
+            }
             var projection = BuildProjection(request);
             var projectionJson = JsonSerializer.Serialize(projection);
 
             if (existingLinks.TryGetValue(item.Id, out var existingLink))
             {
-                if (existingLink.LastOutboundTaskProjectionJson is null)
+                if (existingLink.LastOutboundTaskProjectionJson is null && item.Origin != "rule")
                 {
                     // Existing links predate the outbound projection marker.
                     // Their task was already created from the current model;
@@ -172,7 +209,7 @@ public sealed class CrmTaskMirrorService(
                     continue;
                 }
 
-                if (TaskProjectionMatches(existingLink.LastOutboundTaskProjectionJson, projection))
+                if (existingLink.LastOutboundTaskProjectionJson is not null && TaskProjectionMatches(existingLink.LastOutboundTaskProjectionJson, projection))
                 {
                     unchangedCount++;
                     decisions.Add(new CrmTaskMirrorDecision(
@@ -184,6 +221,8 @@ public sealed class CrmTaskMirrorService(
                     continue;
                 }
 
+                if (item.Origin != "rule")
+                    request = request with { ChangedFields = CrmTaskFields.Changed(CrmTaskFields.Read(existingLink.LastOutboundTaskProjectionJson), projection) };
                 try
                 {
                     await adapter.UpdateTaskAsync(existingLink.ExternalId, request, cancellationToken);
@@ -235,7 +274,7 @@ public sealed class CrmTaskMirrorService(
                 continue;
             }
 
-            request = request with { DueAt = ResolveInitialCrmDueAt(item, now, timeZone) };
+            request = request with { DueAt = item.Origin == "rule" ? ResolveInitialCrmDueAt(item, now, timeZone) : item.DueAt };
             CrmTaskWriteResult created;
             try
             {
@@ -363,7 +402,11 @@ public sealed class CrmTaskMirrorService(
         // jsonb normalizes whitespace and property order. Text equality would
         // resend every task on every hook batch, generating more incoming hooks.
         // Older projections may contain DueDate, which is ignored on reads.
-        try { return JsonSerializer.Deserialize<CrmTaskProjection>(storedJson) == expected; }
+        try {
+            var stored = JsonSerializer.Deserialize<CrmTaskProjection>(storedJson);
+            if (stored is not null && expected.Status is null) stored = stored with { DueDate = null };
+            return stored == expected;
+        }
         catch (JsonException) { return false; }
     }
 
@@ -373,7 +416,8 @@ public sealed class CrmTaskMirrorService(
             string.IsNullOrWhiteSpace(request.Description) ? null : request.Description,
             NormalizeExternalId(request.OwnerExternalId),
             NormalizeTargetType(request.TargetEntityType),
-            NormalizeExternalId(request.TargetExternalId));
+            NormalizeExternalId(request.TargetExternalId)) { Completed = request.Completed, Status = request.Status,
+                DueDate = request.Status is null ? null : request.DueAt?.ToString("yyyy-MM-dd") };
 
     private static string? NormalizeTargetType(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();

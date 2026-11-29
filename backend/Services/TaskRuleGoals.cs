@@ -7,8 +7,10 @@ namespace SalesPlattform.Backend.Services;
 // New values are stable rule codes; historical category keys resolve to defaults.
 public static class TaskRuleGoals
 {
-    public static string Code(string key) => TaskRuleDefaults.Definitions
-        .FirstOrDefault(d => d.Configuration.Category == key)?.Code ?? key;
+    // Identifier aliases only for historical assignments/profiles, never rule definitions.
+    public static string Code(string key) => key switch {
+        "cold-call" => "DEFAULT-COLD-CALL", "lead-reactivation-call" => "DEFAULT-REACTIVATION",
+        "renewal-conversation" => "DEFAULT-RENEWAL", "follow-up" => "DEFAULT-FOLLOW-UP", _ => key };
 
     public static DailyTaskGoal[] Normalize(IEnumerable<DailyTaskGoal> goals) =>
         goals.Select(g => g with { TaskType = Code(g.TaskType) }).ToArray();
@@ -18,8 +20,7 @@ public static class TaskRuleGoals
         var allRules = await db.SalesRuleDefinitions.AsNoTracking().ToArrayAsync(ct);
         var rules = allRules.Where(r => r.AutomationMode == TaskRuleEngine.Mode).ToArray();
         return rules.Where(r => TaskRuleEngine.Read(r).Scope == "acquisition" && !TaskRuleEngine.RoutesDirectlyToOwner(TaskRuleEngine.Read(r).Source) && TaskRuleEngine.Read(r).Source != "work-item").Select(r => new TaskGoalType(r.Code, r.Name + (r.IsEnabled ? "" : " (inaktiv)"), r.Description))
-            .Concat(TaskRuleDefaults.Definitions.Where(d => d.Configuration.Scope == "acquisition" && d.Configuration.Source != "work-item" && !allRules.Any(r => r.Code == d.Code))
-                .Select(d => new TaskGoalType(d.Code, d.Title, d.Description))).OrderBy(r => r.Name).ToArray();
+            .OrderBy(r => r.Name).ToArray();
     }
 
     public static async Task<DailyTaskGoal[]> ValidateAsync(SalesPlattformDbContext db, DailyTaskGoal[]? goals, CancellationToken ct)

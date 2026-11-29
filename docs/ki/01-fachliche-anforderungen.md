@@ -1,5 +1,9 @@
 # Fachliche Anforderungen
 
+## Kontextabgleich 30.11.2026
+
+Regelaufgaben werden durch Sales geführt; Filtertreffer und Fallschlüssel bestimmen ihren Lebenszyklus. Unterschiedliche Regeln dürfen gleichzeitig Aufgaben am selben Ziel erzeugen. Nicht regelbasierte Aufgaben unterstützen feldweisen CRM-Abgleich, Abschluss mit Kommentar und Rückfrage. Der Status-/Zuständigkeitsabgleich läuft alle fünf Minuten auf importierten Daten. Erledigte Aufgaben bleiben historisch erhalten. Details: [Projektkontext](00-projektkontext.md).
+
 ## Kuchendiagramme nach Benutzerkorrektur (09.10.2026)
 
 Die Verteilungen für Umsatz nach Branche/Produkt, Erstgespräche, Folgetermine

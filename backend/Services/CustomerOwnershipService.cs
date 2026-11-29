@@ -16,7 +16,7 @@ public sealed class CustomerOwnershipService(PlatformTenantDbContextFactory<Sale
 {
     public const string JobKey = "customer-task-ownership";
 
-    // Durable wake-up; the shared job worker picks it up on its next minute tick.
+    // Durable wake-up; the shared job worker picks it up on its next scheduled run.
     internal static async Task RequestAsync(SalesPlattformDbContext db, CancellationToken ct)
     {
         if (!db.Database.IsNpgsql()) return;
@@ -45,7 +45,6 @@ public sealed class CustomerOwnershipService(PlatformTenantDbContextFactory<Sale
         }
         var routing = await mappings.RoutingAsync(db.CurrentTenantId, ct);
         var changed = await ReconcileAsync(db, routing, now, ct);
-        await TaskRuleDefaults.EnsureAsync(db, ct);
         await TaskRuleEngine.MaterializeAsync(db, now, ct);
         await SalesTaskPlanningService.GenerateCustomerTasksAsync(db, now, ct);
         changed += await ReconcileAsync(db, routing, now, ct);
@@ -96,12 +95,12 @@ public sealed class CustomerOwnershipService(PlatformTenantDbContextFactory<Sale
             join w in db.SalesWorkItems on a.WorkItemId equals w.Id
             where a.RuleScope != "internal" && a.RuleScope != "crm" && a.CrmCompletedAt == null && w.CompletedAt == null && w.DismissedAt == null
                 && (w.Status == "open" || w.Status == "scheduled" || w.Status == "snoozed")
-                && !(from link in db.IntegrationEntityLinks
+                && (w.Origin == "rule" || !(from link in db.IntegrationEntityLinks
                      join activity in db.SalesActivities on link.InternalEntityId equals activity.Id
                      where link.WorkItemId == w.Id && link.EntityType == CrmEntityTypes.Activity && link.SourceDeletedAt == null
                         && activity.ActivityType == "task" && activity.SourceDeletedAt == null && activity.Result != null
                         && CrmTaskStatus.CompletedValues.Contains(activity.Result.Trim().ToLower())
-                     select link.Id).Any()
+                     select link.Id).Any())
             select a).ToArrayAsync(ct);
         var ids = assignments.Select(a => a.TargetId).Distinct().ToArray();
         var targets = await db.SalesLeads.Where(x => ids.Contains(x.Id)).Select(x => new { Type = "lead", x.Id, x.CustomerId })
@@ -130,6 +129,7 @@ public sealed class CustomerOwnershipService(PlatformTenantDbContextFactory<Sale
             if (assignment.RuleScope is "customer" or "acquisition" && isCustomer != (assignment.RuleScope == "customer"))
             {
                 var work = await db.SalesWorkItems.SingleAsync(w => w.Id == assignment.WorkItemId, ct);
+                if (work.Origin == "rule") continue; // Only the generating rule ends a rule-owned case.
                 work.Status = "resolved";
                 work.ClosureReason = "task-rule-customer-scope-changed";
                 work.UpdatedAt = now;

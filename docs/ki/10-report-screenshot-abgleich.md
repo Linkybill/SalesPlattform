@@ -1,5 +1,9 @@
 # Abgleich der gelieferten Analytics-Screenshots – 09.10.2026
 
+## Kontextabgleich 30.11.2026
+
+Der Screenshotvergleich bleibt historischer Ausgangsbefund; keine neuen Screenshots oder Live-Reports in diesem Auftrag abgenommen. Aktuelle Aufgaben-/CRM-Semantik und Prüfgrenzen: [Projektkontext](00-projektkontext.md), [Betriebsstand](09-deployment-und-betriebsstand.md).
+
 Der Benutzer meldet fachlich abweichende Ergebnisse trotz ausgerollter Kuchen.
 Die ursprünglichen PNGs wurden jetzt tatsächlich unter dem lokalen Windows-
 Screenshotpfad geöffnet. Dieser Abgleich ersetzt keine Prüfung der Analytics-

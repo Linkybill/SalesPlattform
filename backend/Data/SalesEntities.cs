@@ -326,6 +326,8 @@ public sealed class SalesActivity : SalesEntity
 {
     public required string ActivityType { get; set; }
     public string? Subject { get; set; }
+    public string? Description { get; set; }
+    public DateTimeOffset? TaskDueAt { get; set; }
     public DateTimeOffset OccurredAt { get; set; }
     public int? DurationSeconds { get; set; }
     public string? Direction { get; set; }

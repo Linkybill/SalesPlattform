@@ -19,7 +19,6 @@ namespace SalesPlattform.Backend.Services;
 public sealed class WorklistService(
     PlatformTenantDbContextFactory<SalesPlattformDbContext> dbFactory,
     OwnerMappingService ownerMappings,
-    SalesApplicationSettingsService applicationSettings,
     SalesNotificationOutboxService notificationOutbox)
 {
     // The platform factory opens the tenant-bound database session per request.
@@ -309,6 +308,7 @@ public sealed class WorklistService(
             .ToArrayAsync(cancellationToken);
         foreach (var item in items)
         {
+            if (item.Origin == "rule") continue;
             if (!IsActiveStatus(item.Status)) continue;
             if (item.Origin == "crm") {
                 item.Status = WorkItemStatuses.Closed; item.ClosureReason = "crm-task-deleted"; item.UpdatedAt = now;
@@ -383,12 +383,9 @@ public sealed class WorklistService(
         Guid tenantId, ActorInfo actor, EvaluationScope? scope, string triggerType,
         RuleEvaluationProgress evaluationProgress, CancellationToken cancellationToken)
     {
-        // The same tenant lock as preview/default migration and scheduled task generation.
+        // The same tenant lock as rule editing and scheduled task generation.
         await using var transaction = await SalesTaskPlanningService.LockAsync(db, cancellationToken);
         var now = DateTimeOffset.UtcNow;
-        var configuration = await applicationSettings.GetRuleConfigurationAsync(tenantId, actor.Subject, cancellationToken);
-        await TaskRuleDefaults.EnsureAsync(db, cancellationToken);
-        await TaskRuleLegacyMigration.EnsureAsync(db, configuration, now, cancellationToken);
         await CrmImportedTaskService.ReconcileAsync(db, await ownerMappings.RoutingAsync(db.CurrentTenantId, cancellationToken), now, cancellationToken);
         var created = await TaskRuleEngine.MaterializeAsync(db, now, cancellationToken);
         await EnqueueConfiguredNotificationsAsync(actor, now, cancellationToken);
@@ -1024,12 +1021,11 @@ public sealed class WorklistService(
             .Select(rule => rule.Code).Concat(usedCodes).Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(code =>
             {
-                var seed = DefaultRules.FirstOrDefault(rule => rule.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
                 var definition = definitions.GetValueOrDefault(code);
                 return new WorklistRuleDto(
                     code,
-                    definition?.Name ?? seed?.Name ?? code,
-                    definition?.Description ?? seed?.Description,
+                    definition?.Name ?? code,
+                    definition?.Description,
                     items.Count(item => string.Equals(item.SourceRuleCode, code, StringComparison.OrdinalIgnoreCase)));
             })
             .OrderBy(rule => rule.Name).ThenBy(rule => rule.Code).ToArray();
@@ -1467,31 +1463,6 @@ public sealed class WorklistService(
     }
 
     private sealed record ActorInfo(string? Subject, string? DisplayName);
-    private sealed record RuleDefinitionSeed(string Code, string Name, string Description, object Parameters);
-
-    // Display-only descriptions for historical rows. No evaluation or seeding uses this array.
-    private static readonly RuleDefinitionSeed[] DefaultRules =
-    [
-        new("R-01", "Anruf-Folgeaktion", "Anrufversuch ohne qualifiziertes Gespräch; nächster Versuch nach 14 Tagen.", new { maxAttempts = 5, intervalDays = 14 }),
-        new("R-02", "E-Mail nach fünf Versuchen", "Fünfter Anrufversuch ohne qualifiziertes Gespräch; E-Mail-Vorlage und Wiedervorlage vorschlagen.", new { attempts = 5, intervalDays = 14 }),
-        new("R-03", "Anruf-Langläufer", "Sechs bis zehn Anrufversuche ohne qualifiziertes Gespräch; 30-Tage-Intervall.", new { minAttempts = 6, maxAttempts = 10, intervalDays = 30 }),
-        new("R-04", "Nicht erreichbar vorschlagen", "Mehr als zehn Anrufversuche ohne qualifiziertes Gespräch; keine automatische CRM-Statusänderung.", new { minAttempts = 11, requiresApproval = true }),
-        new("R-05", "Deal ohne Aktivität", "Offener Deal ohne dokumentierte Aktivität seit mehr als 30 Tagen.", new { inactiveDays = 30 }),
-        new("R-06", "Vertragsverlängerung", "Aktiver Vertrag endet innerhalb der nächsten 90 Tage.", new { horizonDays = 90, criticalDays = 30 }),
-        new("R-07", "Kundenkontakt überfällig", "Kein Kontakt oder letzter Kontakt liegt mehr als 90 Tage zurück.", new { inactiveDays = 90 }),
-        new("R-09", "Lead-Erstreaktion", "Neuer Lead ohne dokumentierte Aktivität nach einer Stunde.", new { responseHours = 1 }),
-        new("R-08", "Zuständigkeit klären", "Offener Vorschlag zur Änderung der Zuständigkeit.", new { }),
-        new("R-10", "Cross-Selling", "Aktiver Kunde ohne Deal oder Vertrag in einer Produktkategorie.", new { }),
-        new("R-11", "Ziel-Pace", "Zielerreichung liegt mehr als 15 Punkte unter dem zeitanteiligen Ziel.", new { gapPoints = 15 }),
-        new("R-12", "Termin mehrfach verschoben", "Termin wurde mindestens dreimal verschoben.", new { minimumReschedules = 3 }),
-        new("R-13", "Account Care", "Aktiver Kunde mit Umsatzhistorie und mehr als 90 Tagen ohne Telefonat.", new { inactiveDays = 90 }),
-        new("R-14", "Deal reaktivieren", "Verlorener Deal mit Timing- oder Budgetgrund und einem Alter von mehr als 90 Tagen kann reaktiviert werden.", new { ageDays = 90 }),
-        new("R-15", "Servicefall bearbeiten", "Offener oder dringender Servicefall ohne rechtzeitige Bearbeitung.", new { responseDays = 2 }),
-        new("R-16", "Angebot nachfassen", "Gesendetes Angebot ohne Entscheidung nach sieben Tagen.", new { followUpDays = 7 }),
-        new("R-17", "Lieferverzug", "Offener Auftrag nach Überschreitung des zugesagten Liefertermins.", new { escalationDays = 1 }),
-        new("R-18", "Rechnung überfällig", "Offene Rechnung nach dem Fälligkeitsdatum.", new { graceDays = 0 })
-    ];
-
     private static readonly IReadOnlyDictionary<string, string> WorkItemTypeNames = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["contract-renewal-critical"] = "Vertrag läuft bald aus",

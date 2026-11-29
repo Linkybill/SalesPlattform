@@ -1,3 +1,5 @@
+using System.Text.Json;
+using SalesPlattform.Backend.Services;
 using Microsoft.EntityFrameworkCore;
 using SalesPlattform.Backend.Data;
 using SalesPlattform.Backend.Integrations.Abstractions;
@@ -340,6 +342,7 @@ internal sealed class SalesCrmRepository(SalesPlattformDbContext db) : ISalesCrm
     private async Task ResolveDeletedLeadTasksAsync(Guid leadId, DateTimeOffset deletedAt, CancellationToken cancellationToken)
     {
         var tasks = await db.SalesWorkItems
+            .Where(item => item.Origin != "rule")
             .Where(item => item.Status == "open" || item.Status == "scheduled" || item.Status == "snoozed")
             .Where(item => item.Relations.Any(relation => relation.TargetType == CrmEntityTypes.Lead && relation.TargetId == leadId))
             .ToArrayAsync(cancellationToken);
@@ -641,7 +644,7 @@ internal sealed class SalesCrmRepository(SalesPlattformDbContext db) : ISalesCrm
     public Task SaveChangesAsync(CancellationToken cancellationToken)
         => db.SaveChangesAsync(cancellationToken);
 
-    private async Task UpsertOwnerAsync(CrmCanonicalOwner record, CancellationToken cancellationToken)
+    internal async Task UpsertOwnerAsync(CrmCanonicalOwner record, CancellationToken cancellationToken)
     {
         var link = await FindLinkAsync(record, cancellationToken);
         var owner = link is null
@@ -659,6 +662,8 @@ internal sealed class SalesCrmRepository(SalesPlattformDbContext db) : ISalesCrm
         owner.SourceCreatedAt = record.CreatedAt;
         owner.SourceModifiedAt = record.ModifiedAt;
         owner.LastSeenAt = DateTimeOffset.UtcNow;
+        owner.SourceDeletedAt = null;
+        SetLinkSeen(link, record);
     }
 
     private async Task UpsertCustomerAsync(CrmCanonicalCustomer record, CancellationToken cancellationToken)
@@ -1032,19 +1037,31 @@ internal sealed class SalesCrmRepository(SalesPlattformDbContext db) : ISalesCrm
         CancellationToken cancellationToken)
     {
         var link = await FindLinkAsync(record, cancellationToken);
+        if (link?.TaskResetDeletedAt is not null) return;
+        if (record.ActivityType == "task" && link?.WorkItemId is Guid ruleTaskId
+            && await db.SalesWorkItems.AnyAsync(w => w.Id == ruleTaskId && w.Origin == "rule", cancellationToken))
+        {
+            // CRM is a mirror for rule tasks. Incoming values must never change their lifecycle or assignment.
+            SetLinkSeen(link, record);
+            return;
+        }
         var activity = link is null
             ? new SalesActivity { Id = Guid.NewGuid(), ActivityType = record.ActivityType, OccurredAt = record.OccurredAt }
             : await db.SalesActivities.SingleOrDefaultAsync(item => item.Id == link.InternalEntityId, cancellationToken)
                 ?? throw MissingEntity("Aktivität", link.InternalEntityId);
-        if (record.ActivityType == "task" && link?.WorkItemId != null && record.ModifiedAt < activity.SourceModifiedAt)
-            return;
+        var incoming = record.ActivityType == "task" ? CrmTaskFields.Incoming(record) : null;
+        var changed = incoming is null ? null : CrmTaskFields.Changed(CrmTaskFields.Read(link?.LastOutboundTaskProjectionJson), incoming);
+        bool Changed(string field) => changed is null || changed.Contains(field);
         if (link is null)
         {
             db.SalesActivities.Add(activity);
-            db.IntegrationEntityLinks.Add(NewLink(record, CrmEntityTypes.Activity, activity.Id));
+            link = NewLink(record, CrmEntityTypes.Activity, activity.Id);
+            db.IntegrationEntityLinks.Add(link);
         }
         activity.ActivityType = record.ActivityType;
-        activity.Subject = record.Subject;
+        if (Changed("Subject")) activity.Subject = record.Subject;
+        if (Changed("Description")) activity.Description = record.Description;
+        if (Changed("DueDate")) activity.TaskDueAt = record.TaskDueAt;
         activity.OccurredAt = record.OccurredAt;
         activity.DurationSeconds = record.DurationSeconds;
         activity.Direction = record.Direction;
@@ -1064,34 +1081,68 @@ internal sealed class SalesCrmRepository(SalesPlattformDbContext db) : ISalesCrm
                     callConversationThresholdSeconds)
                 : null
             : record.CountsAsConversation;
-        activity.Result = record.Result;
-        activity.OwnerId = await FindInternalIdAsync(record, CrmEntityTypes.Owner, record.OwnerExternalId, cancellationToken);
+        if (Changed("Status")) activity.Result = record.Result;
+        if (Changed("OwnerExternalId")) activity.OwnerId = await FindInternalIdAsync(record, CrmEntityTypes.Owner, record.OwnerExternalId, cancellationToken);
         activity.SourceCreatedAt = record.CreatedAt;
         activity.SourceModifiedAt = record.ModifiedAt;
         activity.LastSeenAt = DateTimeOffset.UtcNow;
         activity.SourceDeletedAt = null;
         SetLinkSeen(link, record);
+        if (incoming is not null && link is not null)
+            link.LastOutboundTaskProjectionJson = JsonSerializer.Serialize(incoming);
+
+        if (incoming is not null && link?.WorkItemId is Guid importedWorkId)
+        {
+            var work = await db.SalesWorkItems.SingleOrDefaultAsync(w => w.Id == importedWorkId, cancellationToken);
+            if (work is not null)
+            {
+                // Apply immediately: the outbound job must never read an older work projection than its baseline.
+                work.Title = activity.Subject ?? "CRM-Aufgabe";
+                work.Reason = activity.Description;
+                work.OwnerId = activity.OwnerId;
+                work.DueAt = activity.TaskDueAt;
+                var completed = CrmTaskStatus.IsCompleted(activity.Result);
+                work.Status = completed ? "completed" : "open";
+                work.CompletedAt = completed ? work.CompletedAt ?? DateTimeOffset.UtcNow : null;
+                if (!completed) work.CompletedBy = null;
+                if (Changed("TargetExternalId"))
+                {
+                    var relation = record.Relations.FirstOrDefault();
+                    var target = relation is null ? null : await ResolveRelationAsync(record, relation, cancellationToken);
+                    await db.Entry(work).Collection(w => w.Relations).LoadAsync(cancellationToken);
+                    var primary = work.Relations.FirstOrDefault(r => r.RelationRole == "primary");
+                    if (primary is null)
+                        db.SalesWorkItemRelations.Add(new SalesWorkItemRelation { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId,
+                            WorkItemId = work.Id, RelationRole = "primary", TargetType = target?.Type ?? "activity", TargetId = target?.Id ?? activity.Id });
+                    else { primary.TargetType = target?.Type ?? "activity"; primary.TargetId = target?.Id ?? activity.Id; }
+                }
+                if (changed is { Length: > 0 }) work.UpdatedAt = DateTimeOffset.UtcNow;
+            }
+        }
 
         if (record.ActivityType == "task" && link?.WorkItemId is Guid workItemId && !string.IsNullOrWhiteSpace(record.Result))
         {
             var assignment = await db.SalesTaskAssignments.SingleOrDefaultAsync(item => item.WorkItemId == workItemId, cancellationToken);
             if (assignment is not null)
             {
-                if (CrmTaskStatus.IsCompleted(record.Result))
+                assignment.Title = activity.Subject ?? "CRM-Aufgabe";
+                if (CrmTaskStatus.IsCompleted(activity.Result))
                     assignment.CrmCompletedAt ??= record.ModifiedAt ?? DateTimeOffset.UtcNow;
                 else
                     assignment.CrmCompletedAt = null;
             }
         }
 
-        foreach (var relation in record.Relations)
+        if (incoming is not null && Changed("TargetExternalId"))
+            db.SalesActivityRelations.RemoveRange(await db.SalesActivityRelations.Where(r => r.ActivityId == activity.Id).ToArrayAsync(cancellationToken));
+        foreach (var relation in Changed("TargetExternalId") ? record.Relations : [])
         {
             var target = await ResolveRelationAsync(record, relation, cancellationToken);
             if (!target.HasValue) continue;
             var exists = await db.SalesActivityRelations.AnyAsync(item => item.ActivityId == activity.Id
                 && item.TargetType == target.Value.Type
                 && item.TargetId == target.Value.Id, cancellationToken);
-            if (!exists)
+            if (!exists || incoming is not null && Changed("TargetExternalId"))
             {
                 db.SalesActivityRelations.Add(new SalesActivityRelation
                 {

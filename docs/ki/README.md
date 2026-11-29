@@ -1,5 +1,9 @@
 # KI-Infodateien zur SalesPlattform
 
+## Kontextabgleich 30.11.2026
+
+Alle Themenblätter mit dem lokalen Aufgaben-/CRM-Stand abgeglichen. Neuere datierte Einträge gehen älteren Zwischenständen vor. Einstieg: [Projektkontext](00-projektkontext.md), [offene Schritte](05-offene-punkte-und-entscheidungen.md), [Prüfungen/Betriebsgrenzen](09-deployment-und-betriebsstand.md). [Filtermodell-Migration](10-filtermodell-migration.md) enthält die historische Planung und ihre Ablösung durch explizite Wiederherstellung. Commit/Push ist kein Deploymentnachweis.
+
 Diese Dateien komprimieren das Markdown-Pflichtenheft in arbeitsfähigen
 Projektkontext. Sie sollen KI-Agenten und Menschen einen schnellen Einstieg
 geben, ersetzen aber nicht die Fachquelle unter `docs/pflichtenheft/`.

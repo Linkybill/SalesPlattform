@@ -279,6 +279,9 @@ namespace SalesPlattform.Backend.Data.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
 
+                    b.Property<DateTimeOffset?>("TaskResetDeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("LastOutboundTaskProjectionJson")
                         .HasColumnType("jsonb");
 
@@ -1172,6 +1175,9 @@ namespace SalesPlattform.Backend.Data.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Description").HasColumnType("text");
+                    b.Property<DateTimeOffset?>("TaskDueAt").HasColumnType("timestamp with time zone");
 
                     b.Property<string>("ActivityType")
                         .IsRequired()

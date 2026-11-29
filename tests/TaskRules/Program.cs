@@ -105,7 +105,7 @@ var updated = await TaskRuleService.SaveToDatabaseAsync(db, rule.Id, new("Geänd
 Check(!updated.Enabled && updated.Version == 2, "Editing disables the rule and increments its revision.");
 await Reject<TaskRuleConflictException>(() => { service.ValidateProof(token, rule, tenant, "tester", now); return Task.CompletedTask; });
 await TaskRuleEngine.MaterializeAsync(db, now, default);
-Check(work.Status == "open", "Deactivation preserves assigned tasks.");
+Check(work.Status == "resolved", "Deactivation closes assigned rule cases too.");
 deal.SourceDeletedAt = now; await db.SaveChangesAsync();
 await TaskRuleEngine.MaterializeAsync(db, now, default);
 Check(work.Status == "resolved", "Deleted targets resolve even previously assigned custom tasks.");
@@ -267,7 +267,7 @@ await using (var switching = Open(Guid.NewGuid()))
     Check(!changed.Enabled && changed.Code == original.Code, "Changing CRM source preserves stable filter identity and requires reactivation.");
     entity.IsEnabled = true; await switching.SaveChangesAsync();
     Check(await TaskRuleEngine.MaterializeAsync(switching, now, default) == 0
-        && generated[0].Status == "open" && generated[1].Status == "resolved", "Source change preserves assigned tasks and retires obsolete pool entries.");
+        && generated[0].Status == "resolved" && generated[1].Status == "resolved", "Source change retires all obsolete cases, including assigned tasks.");
 
 }
 var matchers = TaskRuleDefaults.LegacyDefinitions.OrderByDescending(d => d.Configuration.Priority)

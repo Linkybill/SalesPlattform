@@ -1,5 +1,26 @@
 # Sales: Deployment- und Betriebsstand
 
+## Kontextabgleich 30.11.2026
+
+Lokaler Gesamtstand: Jobinstanz-/Importprotokollkorrektur, Sales-gefÃ¼hrter Regellebenszyklus, unabhÃ¤ngige Regeln je Ziel, abfrageweite Fallfelder, explizite Defaultwiederherstellung, bidirektionaler Feldabgleich nicht regelbasierter Aufgaben mit RÃ¼ckmeldungen, Benutzerrefresh vor Export und manueller Regelreset. Neue Migrationen: `SyncTaskFeedback` und `RuleTaskReset`.
+
+`customer-task-ownership` heiÃŸt â€Aufgabenstatus und ZustÃ¤ndigkeiten abgleichenâ€œ und lÃ¤uft wie `sales-task-distribution` alle fÃ¼nf Minuten. Crawl-Default bleibt 15 Minuten; `0 */4 * * *` ist die gewÃ¼nschte, hier nicht gespeicherte/verifizierte Mandanteneinstellung.
+
+Erneut bestanden: 595 synthetische ZohoWebhook-PrÃ¼fungen, 49 CRM-Payload-PrÃ¼fungen, TypeScript. ZusÃ¤tzlicher Reports-Testlauf scheiterte beim Start mit fehlender Assembly IdentityPlatform.Shared 0.1.103; keine bestandene ReportprÃ¼fung behaupten. Keine PostgreSQL-MigrationsausfÃ¼hrung, kein Deployment, keine Live-CRM-Ã„nderung oder Regelwiederherstellung. FrÃ¼here Belege gelten fÃ¼r ihren jeweiligen Stand. Die Ã¤ltere Aussage â€Unknown bleibt ein Fehlerâ€œ ist Ã¼berholt. Drei Kontextdateien mit gemischten UTF-8/Windows-1252-Bytes wurden auf UTF-8 normalisiert.
+
+## Fehlende CRM-Links: unterbrochener Import blockiert Folgejobs (29.11.2026)
+
+Live lesend geprueft: 1.130 Filteraufgaben ohne CRM-Verknuepfung; 3.329
+CRM-Importaufgaben besitzen jeweils eine Verknuepfung mit HTTPS-Link.
+Import a30fe006-c4d4-4ea1-b24a-03b0f85d1ef2 vom 28.11.2026, 21:00 MEZ
+steht in integration_sync_runs noch auf running, sein app_job_runs-Eintrag
+hingegen auf interrupted (beendet 21:00:12 MEZ). Folgeimporte scheitern vor
+CRM-Uebertragung: PlatformJobLivenessClient behandelt Interrupted nicht als
+terminalen Status. Lokal Statuszweig und bestehende Regression ergaenzt;
+Unknown bleibt weiterhin ein Fehler. Kein Build/Testlauf, kein Deployment,
+keine Live-Datenkorrektur und keine CRM-Schreibaufrufe. Nach Deployment kann
+der naechste Import den bestaetigt beendeten Alt-Lauf regulaer bereinigen.
+
 ## Repository-Stand fuer Commit und Push (29.11.2026)
 
 Der aktuelle Arbeitsstand umfasst Filtergraph und Standardfiltermigration,
@@ -19,39 +40,39 @@ Live-Eingriffe und frueheren Beobachtungen gelten nur fuer ihren jeweiligen Stan
 
 Live-Logs 01:17:58 MEZ: CrmImportedTaskService.ReconcileAsync scheitert mit
 PostgreSQL 23505 am Unique-Index auf TenantId/AssignedOn/TargetType/TargetId.
-Mehrere verschiedene CRM-Aufgaben können dasselbe Ziel am selben Tag haben.
+Mehrere verschiedene CRM-Aufgaben kÃ¶nnen dasselbe Ziel am selben Tag haben.
 Der neue Importcode ist inzwischen im laufenden Backend angekommen; die alte
-Eindeutigkeitsregel wurde bei seiner Einführung übersehen.
+Eindeutigkeitsregel wurde bei seiner EinfÃ¼hrung Ã¼bersehen.
 
-Lokaler Fix: partielle Eindeutigkeit für RuleScope IS DISTINCT FROM 'crm'.
+Lokaler Fix: partielle Eindeutigkeit fÃ¼r RuleScope IS DISTINCT FROM 'crm'.
 Die Eindeutigkeit je TenantId/WorkItemId bleibt bestehen: weiterhin nur eine
 Zuweisung je Aufgabe. Neue Migration AllowImportedTasksForSameTarget sowie
-Modell/Snapshot angepasst; Regression für zwei CRM-Aufgaben am selben Ziel/Tag
-und wiederholten Import ergänzt. Syntax geprüft, keine Builds/Tests ausgeführt.
-Nicht deployed und keine Live-Schemaänderung durch den Agenten durchgeführt.
-Nach Deployment genügt Arbeitsliste aktualisieren für die vorhandenen importierten
-CRM-Task-Aktivitäten. Ein erneuter Vollimport behebt den Constraintfehler nicht.
+Modell/Snapshot angepasst; Regression fÃ¼r zwei CRM-Aufgaben am selben Ziel/Tag
+und wiederholten Import ergÃ¤nzt. Syntax geprÃ¼ft, keine Builds/Tests ausgefÃ¼hrt.
+Nicht deployed und keine Live-SchemaÃ¤nderung durch den Agenten durchgefÃ¼hrt.
+Nach Deployment genÃ¼gt Arbeitsliste aktualisieren fÃ¼r die vorhandenen importierten
+CRM-Task-AktivitÃ¤ten. Ein erneuter Vollimport behebt den Constraintfehler nicht.
 
-## Lokaler Aufgabenreset ausgeführt (29.11.2026, ca. 01:04 MEZ)
+## Lokaler Aufgabenreset ausgefÃ¼hrt (29.11.2026, ca. 01:04 MEZ)
 
-Auf ausdrücklichen Benutzerauftrag ohne Betriebsstopp oder Backup direkt ausgeführt.
+Auf ausdrÃ¼cklichen Benutzerauftrag ohne Betriebsstopp oder Backup direkt ausgefÃ¼hrt.
 Ziel: sales_plattform_shared, Mandant 5ec8374a-29f5-40c9-973b-6dc02aa4bba6.
-Vorher 2.522 lokale Aufgaben, gelöscht einschließlich 50 Zuweisungen und
-1.033.663 verknüpften Regelauswertungen; 2.303 CRM-Verknüpfungen entkoppelt.
-Das vorbereitete SQL wurde einmalig ohne die Prüfung der neuen Herkunftsspalten
+Vorher 2.522 lokale Aufgaben, gelÃ¶scht einschlieÃŸlich 50 Zuweisungen und
+1.033.663 verknÃ¼pften Regelauswertungen; 2.303 CRM-VerknÃ¼pfungen entkoppelt.
+Das vorbereitete SQL wurde einmalig ohne die PrÃ¼fung der neuen Herkunftsspalten
 verwendet, weil diese im aktuellen Live-Schema noch fehlen. Keine Migration,
-kein Deployment, keine CRM-Schreib-/Löschaufrufe. Alle 3.344 importierten
-CRM-Task-Aktivitäten bleiben erhalten.
+kein Deployment, keine CRM-Schreib-/LÃ¶schaufrufe. Alle 3.344 importierten
+CRM-Task-AktivitÃ¤ten bleiben erhalten.
 
-SSH-Wartezeit endete nach 45 Sekunden; PostgreSQL führte die Transaktion weiter
-und bestätigte sie anschließend. Ein späterer Abbruchversuch fand den Prozess
-bereits nicht mehr. Kein Hilfsindex angelegt, kein zweiter Löschlauf durchgeführt.
-Nachkontrolle um 01:04:21 MEZ: keine alten Zuweisungen/Verknüpfungen oder
-verknüpften Regelauswertungen mehr. Ein laufender Generator hatte bereits
+SSH-Wartezeit endete nach 45 Sekunden; PostgreSQL fÃ¼hrte die Transaktion weiter
+und bestÃ¤tigte sie anschlieÃŸend. Ein spÃ¤terer Abbruchversuch fand den Prozess
+bereits nicht mehr. Kein Hilfsindex angelegt, kein zweiter LÃ¶schlauf durchgefÃ¼hrt.
+Nachkontrolle um 01:04:21 MEZ: keine alten Zuweisungen/VerknÃ¼pfungen oder
+verknÃ¼pften Regelauswertungen mehr. Ein laufender Generator hatte bereits
 220 neue Aufgaben erzeugt, alle Erstellungszeit 01:04:02 MEZ:
 211 DEFAULT-COLD-CALL, 9 DEFAULT-REACTIVATION. Deshalb ist die laufende Plattform
 nach dem Reset nicht dauerhaft leer. Die Herkunfts-/Importneuerungen sind damit
-nicht als deployed oder live funktionsgeprüft bestätigt.
+nicht als deployed oder live funktionsgeprÃ¼ft bestÃ¤tigt.
 
 ## Sitzung und Entwurfssicherung: Generation 35 (28.11.2026)
 

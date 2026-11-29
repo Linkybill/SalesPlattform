@@ -1,5 +1,144 @@
 # Offene Punkte, Entscheidungen und Status
 
+## Kontextabgleich 30.11.2026
+
+Lokal umgesetzt: „Aufgabenstatus und Zuständigkeiten abgleichen“, fester Fünf-Minuten-Takt mit stündlichem Sicherheitsabgleich. CRM-Crawl bleibt ergänzend zu Hooks; gewünschte Mandanteneinstellung vier Stunden, Code-Default unverändert.
+
+Offen: Sales-Backend/Frontend ausrollen, Migrationen `SyncTaskFeedback` und `RuleTaskReset` auf der Zieldatenbank prüfen, CRM-Schreib-/Abschluss-/Resetwege live abnehmen und gegebenenfalls OAuth für Tasks.DELETE erneuern. Regeldatei nur nach ausdrücklicher Vorschau/Bestätigung anwenden. Kein Reset, Restore oder Deployment Teil dieses Commit-/Push-Auftrags. Keine offenen Plattform-Codeänderungen vorgefunden; deren Abnahmen bleiben separat dokumentiert.
+
+## 29.11.2026: Keine pauschale Sperre zwischen Regeln
+
+Auf ausdrücklichen Nutzerwunsch blockieren unterschiedliche Aufgabenfälle am selben Datensatz einander nicht mehr. Entfernt wurden die Zielreservierung bei der Erzeugung, die pauschalen Sperren in beiden Vorschauformaten und die Reservierungen nach Ziel/Tag bei der Verteilung. Unterschiedliche Regeln dürfen gleichzeitig Aufgaben am selben Kunden erzeugen und zuweisen. Dublettenschutz bleibt pro Regel/Fallschlüssel sowie pro WorkItemId bei Zuweisungen bestehen; historische Fälle ohne rekonstruierbaren Snapshot bleiben innerhalb ihrer eigenen Regel konservativ behandelt. Die vorhandenen Anrufregeln bleiben aktiv; zusätzliche Anrufsperren werden ausdrücklich vorerst nicht implementiert.
+
+595 synthetische Backend-Prüfungen bestanden, einschließlich unabhängiger Erzeugung und Zuweisung für denselben Kunden in Schema 1 und 2 sowie unveränderter Idempotenz. Änderung lokal, nicht ausgerollt. Die JSON-Regeldefinitionen müssen für diese generische Engine-Änderung nicht erneut angepasst werden.
+
+
+## 29.11.2026: Finaler Regeldateistand – getrennte Verlängerungsfälle
+
+Revision `2026-11-29-query-cases-2` der Datei `backend/RuleArtifacts/task-rules.defaults.json` enthält 40 Regeln, davon 38 aktive. Auf ausdrücklichen Nutzerwunsch sind beide Verlängerungsregeln aktiv und überschneidungsfrei: DEFAULT-RENEWAL hat >30 bis einschließlich 90 Tage Restlaufzeit und Priorität 90; MIG-R-06-contract-customer hat 0 bis einschließlich 30 Tage und Priorität 100. Es handelt sich um getrennte Aufgabenfälle mit getrennten Regel-IDs. Die Eskalation innerhalb derselben Aufgabe wurde aus dieser Definition entfernt. Der generische Datumsoperator `afterDays` steht im Editor als „in mehr als … Tagen“ zur Verfügung. Frühere Angaben zur Deaktivierung von DEFAULT-RENEWAL und zur Prioritätsanhebung derselben Aufgabe sind überholt.
+
+Datei und ausdrückliche UI-Wiederherstellung sind lokal fertig. Prüfungen: 585 synthetische Backend-Prüfungen einschließlich Intervallgrenzen und Aufgabenwechsel, TypeScript und nativer Chrome-Test für Fallfelder sowie bestätigte Wiederherstellung bestanden. Keine produktiven Regeln geändert; Backend/Frontend ausrollen und anschließend „Defaults wiederherstellen“ prüfen und bestätigen. Keine automatische Anwendung beim Deployment.
+
+
+## 29.11.2026: Regeldatei nur auf ausdrücklichen UI-Wunsch wiederherstellen
+
+Die aktuellen 40 UI-Regeln wurden lesend aus dem produktiven Mandanten exportiert und in `backend/RuleArtifacts/task-rules.defaults.json` korrigiert abgelegt (Revision `2026-11-29-query-cases-1`). Die Datei wird als Deployment-Artefakt und eingebettete Ressource ausgeliefert. Es gibt keinen automatischen Import beim Start, Lesen, Aufgabenabgleich oder Deployment. Frühere Hinweise auf automatische Standardregel-Migrationen sind damit überholt. Code-Vorlagen und ihre automatische Anlage wurden aus dem Backend entfernt; historische Seed-Szenarien existieren nur noch als Testdaten.
+
+Die UI-Funktion „Defaults wiederherstellen“ zeigt zuerst den Dateistand und die zusätzlich zu deaktivierenden Regeln. Erst nach ausdrücklicher Bestätigung werden die gespeicherten UI-Regeln ersetzt. Adminprüfung, Mandantenbindung, zehn Minuten gültiger Vorschau-Nachweis, Bestand-/Dateifingerprint und Planungssperre schützen vor fremden Mandanten und zwischenzeitlichen Änderungen. Bestehende Regel-IDs bleiben anhand des Codes erhalten; tatsächliche Änderungen erhöhen die Version. Weitere Regeln werden deaktiviert, nicht gelöscht. Aufgaben und ihre Historie werden nicht direkt verändert. Derselbe Restore ist idempotent. UI-Änderungen bleiben bis zum nächsten ausdrücklich gestarteten Restore erhalten.
+
+Korrekturen in der Datei: aktive Regeln auf Schema 2; Lead-Reaktivierung nach letztem Kontakt statt einmal je Lead; Zuständigkeitsfall mit Owner-ID/Zuweisungsdatum/Kontakt; Stufenfall mit Pipeline und verknüpfter `stage.id`; Deal-Reaktivierung nach späterem Abschluss-/Kontaktanker; redundantem Umsatzvergleich bereinigt. Die überlappende Regel DEFAULT-RENEWAL ist deaktiviert, MIG-R-06-contract-customer bleibt aktiv: gleicher Vertrag+Vertragsende-Fall bei 90 Tagen mit Priorität 90, innerhalb 30 Tagen dieselbe Aufgabe mit Priorität 100. Insgesamt 40 Regeln, 37 aktiv. Die deaktivierte historische Vorgangsregel bleibt als inaktiver Eintrag erhalten.
+
+Geprüft: 575 synthetische Backend-Prüfungen einschließlich aller Artefakt-Konfigurationen, Restore/Versionsverhalten/Isolation/Idempotenz und Prioritätserhöhung derselben Vertragsaufgabe; TypeScript; nativer Chrome-Test mit Auswahl verknüpfter Fallfelder, Bestätigungszwang und Restore. TaskRules-Projekt kompiliert; PostgreSQL-Testlauf nicht ausgeführt. Keine produktiven Regeln geändert, kein Deployment. Backend und Frontend gemeinsam ausrollen, danach UI-Vorschau prüfen und bestätigen. Für diese Regeldatei keine neue Datenbankmigration.
+
+
+## 29.11.2026: Ausschließlich gespeicherte UI-Regeln
+
+Korrektur der vorherigen Entscheidung: Es gibt keine fachliche Unterscheidung zwischen Standard- und individuellen Regeln. Keine automatische Neuanlage aus Code-Vorlagen beim Lesen, Verteilen oder Abgleichen. Nur gespeicherte UI-Regeln definieren Aufgaben. Vorhandene Regeln bleiben erhalten. Die beauftragte Schärfung der Reaktivierung prüft ausschließlich die gespeicherte Logik, unabhängig von Code, Name und Bearbeiter; sie erzeugt keine Regeln.
+
+
+## 29.11.2026: Aufgabenfälle aus verknüpften Abfragequellen
+
+Fallfelder dürfen positive verknüpfte Quellen als alias.feld referenzieren. Pro Hauptdatensatz bleibt es bei einer Aufgabe; der Fall umfasst die sortierte Menge passender verknüpfter Datensätze samt ausgewählten Werten und Beziehungspfad. Nur Treffer vollständiger UND/ODER-Gruppen zählen. Negative Beziehungen liefern keine auswählbaren Fallwerte. Bestehende unqualifizierte Schlüssel bleiben unverändert. Die Standard-Reaktivierung verlorener Deals berücksichtigt den letzten Kontakt zusätzlich zum Abschluss; nur unveränderte systemgelieferte Regeln werden automatisch angepasst.
+
+
+## 29.11.2026: Benutzer vor Aufgabenexport aktualisieren
+
+Der Job „Aufgaben ins CRM synchronisieren“ lädt zuerst den vollständigen CRM-Benutzerbestand einschließlich Aktivstatus. Erst nach erfolgreichem Abgleich exportiert er Aufgaben. Unbekannte oder inaktive Verantwortlichen-IDs werden nicht an das CRM gesendet.
+
+
+## 29.11.2026: Admin-Reset für Regelaufgaben
+
+Manueller Admin-Job löscht nur Origin=rule samt eindeutig verknüpften CRM-Tasks. CRM zuerst; Fehler erhalten die lokale Aufgabe. Filter bleiben bestehen. Gelöschte CRM-Links bleiben als Tombstones gegen verspätete Hooks erhalten. Der nächste Erzeugungslauf darf neue Aufgaben erzeugen.
+
+
+## Nicht regelbasierte Aufgaben: Feldabgleich und Mitarbeitervermerke (29.11.2026, lokal)
+
+Benutzerentscheidung: Nicht regelbasierte Aufgaben werden in beide Richtungen
+feldweise synchronisiert, ohne Zeitstempel-/Versionsentscheidung oder Konfliktdialog.
+Der gespeicherte Synchronisationsstand dient nur dem Aenderungsvergleich und der
+Unterdrueckung unveraenderter Ruecklaeufe. Echte CRM-Aenderungen am selben Feld
+werden uebernommen; unabhaengige lokale Aenderungen an anderen Feldern bleiben
+zur Uebertragung vorgemerkt. Titel, Beschreibung, Status, Faelligkeit und aufloesbare
+Besitzer-/Zielverknuepfungen werden abgeglichen. Unaufgeloeste lokale Verknuepfungen
+sind keine Anweisung, den bekannten CRM-Besitzer oder CRM-Bezug zu loeschen.
+Regelaufgaben bleiben ausschliesslich durch Sales gefuehrt.
+
+Meine Aufgaben bietet fuer eigene offene Aufgaben ohne Regelbezug die Aktionen
+Erledigt mit Kommentar und Rueckfrage stellen. Rueckfragen sind nach bestaetigter
+Benutzerentscheidung Aufgabenvermerke; die Aufgabe bleibt offen. Kommentartext,
+Autor und Zeitpunkt werden in der Beschreibung und im Ereignisprotokoll gespeichert.
+Abschluss und Kommentar werden gemeinsam persistiert. Mandant/Zuweisung und
+Regelherkunft werden serverseitig geprueft; Request-ID verhindert doppelte Vermerke
+bei Wiederholung. Fehler erhalten den Entwurf, Buttons sind waehrend Speichern gesperrt.
+Keine automatische Mail-/Chat-Benachrichtigung.
+
+Eigener Shared-Job crm-task-sync (Aufgaben ins CRM synchronisieren), standardmaessig
+minuetlich, manuell startbar, gemeinsame ConcurrencyGroup crm-synchronization.
+Die direkte Spiegelung aus Import-/Hook-Nachverarbeitung entfaellt. CRM-Importaufgaben
+werden nur ueber ihre vorhandene CRM-ID aktualisiert, nicht erneut angelegt. Der Adapter
+sendet fuer nicht regelbasierte Aufgaben ausschliesslich geaenderte Felder einschliesslich
+expliziter Leerwerte. Fehler bleiben durch den unveraenderten Synchronisationsstand
+wiederholbar. Die UI bestaetigt lokale Speicherung und vorgemerkte CRM-Uebertragung.
+
+Migration SyncTaskFeedback ergaenzt Description/TaskDueAt an Aktivitaeten; vorhandene
+Zoho-Rohdaten liefern die initiale Beschreibung, sodass neue Kommentare sie erhalten.
+Modellsnapshot geprueft. 515 synthetische Backendpruefungen, 49 Payloadpruefungen,
+TypeScript und nativer Chrome-Browsertest (Frage/Abschluss, Rechteanzeige, Fehler,
+Retry-ID und 390px) bestanden. Keine PostgreSQL-Migrationsausfuehrung, kein Deployment
+und keine Live-CRM-Schreibaufrufe. Fuer Inbetriebnahme Sales-Backend/Frontend inklusive
+Migration ausrollen; kein Shared-NuGet-/Plattformupdate erforderlich.
+
+## Regelaufgaben: Sales fuehrt, Lebenszyklus nach Aufgabenfallschluessel (29.11.2026)
+
+Benutzerentscheidung: Fuer Aufgaben mit Origin=rule ist SalesPlattform fuehrend.
+CRM-Rueckimporte duerfen weder Inhalt/Zuweisung noch Abschluss dieser Aufgaben
+veraendern. Importierte CRM-Aufgaben ohne Regelbezug behalten ihr Verhalten.
+Beide Regelformate nutzen jetzt denselben Materialisierungspfad: nach vollstaendiger
+Auswertung bleibt ein offener Aufgabenfall nur bei gleichem GenerationKey im
+Filterergebnis offen. Zugewiesene Aufgaben sind davon nicht ausgenommen.
+Ein geaenderter Schluessel schliesst den alten Fall und kann einen neuen erzeugen;
+bereits abgeschlossene Schluessel werden nicht erneut erzeugt. Filterdeaktivierung,
+-entfernung und fehlende/inaktive Ziele erhalten eigene Abschlussgruende.
+
+Der Abschluss schreibt CompletedAt/CompletedBy, einen lesbaren Autovermerk in
+Reason sowie ein Ereignis mit altem/neuem Schluessel, Regelversion, Konfiguration
+und aktuellen Pruefdaten. Bedingungen/Gruppen werden generisch ausgewertet;
+Graphregeln nennen auch Kundenbedingung und Treffer verknuepfter Quellen.
+Alle Filter werden vor Mutationen ausgewertet; relationale Ausfuehrung erfolgt
+in einer Transaktion. Keine Abschluesse aus abgeschnittenen Erzeugungsbatches.
+
+CRM-Task-Payload und Aenderungsvergleich beruecksichtigen den von Sales gefuehrten
+Abschlussstatus. Der bestehende CRM-Abgleich uebertraegt auch bereits gespiegelte,
+inzwischen geschlossene Aufgaben samt Autovermerk. Vor dem ersten Export bereits
+beendete Faelle erzeugen keine nachtraeglichen CRM-Aufgaben. Reine CRM-Importaufgaben
+werden weiterhin nicht exportiert. Die Aufgabenansicht verwendet fuer Regelaufgaben
+den lokalen Abschlussstatus. Keine neue Jobregistrierung in dieser Aenderung.
+
+Lokal umgesetzt, synthetische Regressionen fuer beide Regelformate, zugewiesene
+Faelle, Schluesselwechsel, Dublettenschutz, CRM-Rueckimport und fehlerhafte Auswertung.
+Kein Deployment und keine Live-CRM-Schreibaufrufe.
+
+## Jobinstanz entscheidet ueber CRM-Ausfuehrung (29.11.2026, lokal)
+
+Benutzerentscheidung: Importdatensaetze sind Fortschritts-/Historienprotokolle,
+keine zweite Ausfuehrungssperre. Allein die mandantengebundene Jobsteuerung in
+IdentityPlatform.Shared mit ConcurrencyGroup crm-synchronization entscheidet
+ueber parallele Importe. ZohoSyncService entfernt seine zusaetzliche Sperre und
+gleicht alte offene Protokolle anhand der Jobinstanz ab. Cancelled, Revoked und
+Interrupted schliessen offene Protokolle/Module als cancelled; bei anderen
+beendeten Jobs bleiben unvollstaendige Importe als failed erkennbar.
+Unknown laesst das Protokoll unveraendert, bricht aber den neuen Job nicht ab.
+Dies ersetzt ausdruecklich die vorherige Vorgabe, bei unbekanntem Status den
+neuen Import abzubrechen. Normale Jobabbrueche speichern den Importabschluss
+mit separatem begrenztem Cleanup-Token; nach hartem Prozessende erfolgt der
+Abgleich beim naechsten Import. Shared selbst muss hier nicht geaendert werden.
+Regressionen fuer Statusabgleich, Historienerhalt und Idempotenz angepasst.
+Diff geprueft; kein Build/Testlauf, kein Deployment, keine Live-Datenaenderung.
+
+## Kaltakquise: Zuweisung erst bei Verteilung (29.11.2026)
+
+Benutzerentscheidung: Aufgaben aus Nichtbestandskundenfiltern im Verteilungspool werden ohne Person erstellt. Erst der Verteilungsjob weist sie zu. Der CRM-Besitzer darf nicht vorab als Aufgabenbesitzer dienen. Dies praezisiert die Besitzerlogik der Fachspezifikation fuer Kaltakquise. Bestandskunden und quellengebundene interne Pruefaufgaben behalten ihre Zustaendigkeit.
+
 ## Konsolidierter Arbeitsstand 29.11.2026
 
 Verbindlich ist der aktuelle Stand in 00-projektkontext.md: Aufgabenfilter
@@ -23,62 +162,62 @@ Es wurde kein Build gestartet und kein Deployment durch den Agenten vorgenommen.
 
 Live-Logs 01:17:58 MEZ: CrmImportedTaskService.ReconcileAsync scheitert mit
 PostgreSQL 23505 am Unique-Index auf TenantId/AssignedOn/TargetType/TargetId.
-Mehrere verschiedene CRM-Aufgaben k�nnen dasselbe Ziel am selben Tag haben.
+Mehrere verschiedene CRM-Aufgaben können dasselbe Ziel am selben Tag haben.
 Der neue Importcode ist inzwischen im laufenden Backend angekommen; die alte
-Eindeutigkeitsregel wurde bei seiner Einf�hrung �bersehen.
+Eindeutigkeitsregel wurde bei seiner Einführung übersehen.
 
-Lokaler Fix: partielle Eindeutigkeit f�r RuleScope IS DISTINCT FROM 'crm'.
+Lokaler Fix: partielle Eindeutigkeit für RuleScope IS DISTINCT FROM 'crm'.
 Die Eindeutigkeit je TenantId/WorkItemId bleibt bestehen: weiterhin nur eine
 Zuweisung je Aufgabe. Neue Migration AllowImportedTasksForSameTarget sowie
-Modell/Snapshot angepasst; Regression f�r zwei CRM-Aufgaben am selben Ziel/Tag
-und wiederholten Import erg�nzt. Syntax gepr�ft, keine Builds/Tests ausgef�hrt.
-Nicht deployed und keine Live-Schema�nderung durch den Agenten durchgef�hrt.
-Nach Deployment gen�gt Arbeitsliste aktualisieren f�r die vorhandenen importierten
-CRM-Task-Aktivit�ten. Ein erneuter Vollimport behebt den Constraintfehler nicht.
+Modell/Snapshot angepasst; Regression für zwei CRM-Aufgaben am selben Ziel/Tag
+und wiederholten Import ergänzt. Syntax geprüft, keine Builds/Tests ausgeführt.
+Nicht deployed und keine Live-Schemaänderung durch den Agenten durchgeführt.
+Nach Deployment genügt Arbeitsliste aktualisieren für die vorhandenen importierten
+CRM-Task-Aktivitäten. Ein erneuter Vollimport behebt den Constraintfehler nicht.
 
-## Lokaler Aufgabenreset ausgef�hrt (29.11.2026, ca. 01:04 MEZ)
+## Lokaler Aufgabenreset ausgeführt (29.11.2026, ca. 01:04 MEZ)
 
-Auf ausdr�cklichen Benutzerauftrag ohne Betriebsstopp oder Backup direkt ausgef�hrt.
+Auf ausdrücklichen Benutzerauftrag ohne Betriebsstopp oder Backup direkt ausgeführt.
 Ziel: sales_plattform_shared, Mandant 5ec8374a-29f5-40c9-973b-6dc02aa4bba6.
-Vorher 2.522 lokale Aufgaben, gel�scht einschlie�lich 50 Zuweisungen und
-1.033.663 verkn�pften Regelauswertungen; 2.303 CRM-Verkn�pfungen entkoppelt.
-Das vorbereitete SQL wurde einmalig ohne die Pr�fung der neuen Herkunftsspalten
+Vorher 2.522 lokale Aufgaben, gelöscht einschließlich 50 Zuweisungen und
+1.033.663 verknüpften Regelauswertungen; 2.303 CRM-Verknüpfungen entkoppelt.
+Das vorbereitete SQL wurde einmalig ohne die Prüfung der neuen Herkunftsspalten
 verwendet, weil diese im aktuellen Live-Schema noch fehlen. Keine Migration,
-kein Deployment, keine CRM-Schreib-/L�schaufrufe. Alle 3.344 importierten
-CRM-Task-Aktivit�ten bleiben erhalten.
+kein Deployment, keine CRM-Schreib-/Löschaufrufe. Alle 3.344 importierten
+CRM-Task-Aktivitäten bleiben erhalten.
 
-SSH-Wartezeit endete nach 45 Sekunden; PostgreSQL f�hrte die Transaktion weiter
-und best�tigte sie anschlie�end. Ein sp�terer Abbruchversuch fand den Prozess
-bereits nicht mehr. Kein Hilfsindex angelegt, kein zweiter L�schlauf durchgef�hrt.
-Nachkontrolle um 01:04:21 MEZ: keine alten Zuweisungen/Verkn�pfungen oder
-verkn�pften Regelauswertungen mehr. Ein laufender Generator hatte bereits
+SSH-Wartezeit endete nach 45 Sekunden; PostgreSQL führte die Transaktion weiter
+und bestätigte sie anschließend. Ein späterer Abbruchversuch fand den Prozess
+bereits nicht mehr. Kein Hilfsindex angelegt, kein zweiter Löschlauf durchgeführt.
+Nachkontrolle um 01:04:21 MEZ: keine alten Zuweisungen/Verknüpfungen oder
+verknüpften Regelauswertungen mehr. Ein laufender Generator hatte bereits
 220 neue Aufgaben erzeugt, alle Erstellungszeit 01:04:02 MEZ:
 211 DEFAULT-COLD-CALL, 9 DEFAULT-REACTIVATION. Deshalb ist die laufende Plattform
 nach dem Reset nicht dauerhaft leer. Die Herkunfts-/Importneuerungen sind damit
-nicht als deployed oder live funktionsgepr�ft best�tigt.
+nicht als deployed oder live funktionsgeprüft bestätigt.
 
 ## Lokaler Aufgabenreset und CRM-Herkunft (29.11.2026, noch nicht ausgerollt)
 
-Benutzerentscheidung: ausschlie�lich Aufgaben in SalesPlattform l�schen; CRM-Aufgaben
-behalten und neu �bernehmen. Keine CRM-L�schung. Der mandantenbezogene Operatorlauf
-`deploy/reset-local-tasks.sql` ist vorbereitet, aber NICHT ausgef�hrt. Erst nach
+Benutzerentscheidung: ausschließlich Aufgaben in SalesPlattform löschen; CRM-Aufgaben
+behalten und neu übernehmen. Keine CRM-Löschung. Der mandantenbezogene Operatorlauf
+`deploy/reset-local-tasks.sql` ist vorbereitet, aber NICHT ausgeführt. Erst nach
 Deployment des neuen Backends, mit angehaltenen Schreibern und Datenbanksicherung
 anwenden; sonst kann der alte Generator sofort wieder Altaufgaben erzeugen.
 
 Neu erzeugte Aufgaben speichern Origin=rule, Filter-ID/-Code und Erzeugungsversion.
-Bekannte CRM-R�ckimporte behalten diese Herkunft. Unbekannte CRM-Aufgaben erhalten
-Origin=crm ohne Filterbezug. Sie werden aus vorhandenen importierten Aktivit�ten
-projiziert, auch wenn das CRM seit dem Reset keine �nderung gemeldet hat. Eigene
-Navigation: �Aufgaben ohne Regelbezug (aus CRM)�. Explizite Zuweisung ausschlie�lich
-�ber eindeutiges CRM-Aufgabenbesitzer-Mapping; kein Mengenprofil, kein Kundenbesitzer-
+Bekannte CRM-Rückimporte behalten diese Herkunft. Unbekannte CRM-Aufgaben erhalten
+Origin=crm ohne Filterbezug. Sie werden aus vorhandenen importierten Aktivitäten
+projiziert, auch wenn das CRM seit dem Reset keine Änderung gemeldet hat. Eigene
+Navigation: „Aufgaben ohne Regelbezug (aus CRM)“. Explizite Zuweisung ausschließlich
+über eindeutiges CRM-Aufgabenbesitzer-Mapping; kein Mengenprofil, kein Kundenbesitzer-
 Fallback. Fehlende/mehrdeutige Mappings bleiben unzugewiesen. CRM-Importaufgaben
 werden nicht erneut als neue CRM-Aufgaben exportiert. Nach dem bewussten Reset
-ist der bisherige lokale Filterbezug gel�scht; erhaltene CRM-Aufgaben erscheinen
+ist der bisherige lokale Filterbezug gelöscht; erhaltene CRM-Aufgaben erscheinen
 folglich ohne Regelbezug.
 
-Lokale Code�nderungen; kein Deployment, kein Build und keine Testausf�hrung.
-Regressionen f�r wiederholten Import, Mappingentzug/-konflikt, Erledigung und
-Erhalt bekannter Herkunft erg�nzt, noch nicht ausgef�hrt.
+Lokale Codeänderungen; kein Deployment, kein Build und keine Testausführung.
+Regressionen für wiederholten Import, Mappingentzug/-konflikt, Erledigung und
+Erhalt bekannter Herkunft ergänzt, noch nicht ausgeführt.
 
 ## Konfigurierbarer Erzeugungsschlüssel je Aufgabenfilter (28.11.2026)
 

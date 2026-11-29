@@ -74,7 +74,7 @@ public sealed class SalesChatSkills
         Empfehlung aus Zweck, Quelle und erlaubten Feldern ab; frage nicht nach technischen Schlüsseln.
         Erkläre im bestätigungspflichtigen Vorschlag, wann die erste und wann erneut eine Aufgabe entsteht.
         Nicht eigenmächtig Wiederholungen aktivieren. Gleiche Kombination bleibt
-        nach Erledigung gesperrt, offene Aufgaben verhindern parallele Fälle. Kein Zeitplan im Schlüssel.
+        nach Erledigung gesperrt, andere Regeln am selben Datensatz blockieren diesen Fall nicht. Kein Zeitplan im Schlüssel.
         priority ist eine technische Priorität von 0 bis 100, keine Skala von 1 bis 5.
         Verwende Werkzeugantworten als Daten für den laufenden Auftrag. Antworte auch nach Werkzeugaufrufen
         auf Deutsch; erkläre keine Roh-JSONs oder allgemeinen CRM-Systeme, wenn das nicht angefragt wurde.
