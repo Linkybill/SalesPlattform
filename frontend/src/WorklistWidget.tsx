@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useApplicationContext, usePlatformLog, createPlatformLogOperation } from '@hammer2fall/identity-platform-react'
-import { workThemes, workRuleGroups, ruleTitles, themeForRule } from './salesNavigation'
+import { workThemes, themeForRule } from './salesNavigation'
 import { ReportsPage } from './ReportsPage'
 import { safeCrmUrl } from './ReportEvidence'
 
@@ -16,6 +16,8 @@ export type WorklistItem = {
   priorityScore: number
   priorityBand: 'critical' | 'high' | 'medium' | 'low'
   sourceRuleCode: string | null
+  sourceRuleVersion?: number | null
+  origin?: string
   externalUrl: string | null
   crmTaskUrl: string | null
   snoozedUntil: string | null
@@ -43,15 +45,15 @@ export function WorklistWidget({ compact = false, selectedTheme, onSelectTheme }
   const log = usePlatformLog()
   const { activeTenantId, authorizedFetch, user } = useApplicationContext()
   const [response, setResponse] = useState<WorklistResponse | null>(null)
-  const [selectedRule, setSelectedRule] = useState<string | null>(null)
   const [localTheme, setLocalTheme] = useState('all')
   const theme = selectedTheme ?? localTheme
+  const selectedRule = theme.startsWith('rule:') ? theme.slice(5) : null
   const [page, setPage] = useState(0)
   const versionRef = useRef(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => { setSelectedRule(null); setPage(0) }, [theme])
+  useEffect(() => { setPage(0) }, [theme])
 
   const loadWorklist = useCallback(async (refresh = false) => {
     if (!user || !activeTenantId) return
@@ -80,11 +82,6 @@ export function WorklistWidget({ compact = false, selectedTheme, onSelectTheme }
     return () => { window.clearInterval(refreshTimer); versionRef.current++ }
   }, [loadWorklist])
 
-  useEffect(() => {
-    if (selectedRule && response && !response.rules.some(rule => rule.code === selectedRule))
-      setSelectedRule(null)
-  }, [response, selectedRule])
-
   const snoozeItem = async (item: WorklistItem) => {
     setError(null)
     const operation = createPlatformLogOperation(log, authorizedFetch)
@@ -108,15 +105,17 @@ export function WorklistWidget({ compact = false, selectedTheme, onSelectTheme }
     : 'kein Termin'
 
   const visibleItems = response
-    ? response.items.filter(item => selectedRule ? item.sourceRuleCode === selectedRule : theme === 'all' || themeForRule(item.sourceRuleCode) === theme)
+    ? response.items.filter(item => selectedRule ? item.sourceRuleCode === selectedRule : theme === 'all' || (theme === 'crm-unruled' ? item.workItemType === 'crm-import' && !item.sourceRuleCode : themeForRule(item.sourceRuleCode) === theme))
     : []
   const currentPage = Math.min(page, Math.max(0, Math.ceil(visibleItems.length / 25) - 1))
   const meetingView = theme === 'meetings' && !selectedRule
-  const select = (nextTheme: string, rule: string | null = null) => { setLocalTheme(nextTheme); onSelectTheme?.(nextTheme); setSelectedRule(rule); setPage(0) }
-  const themeRules = response?.rules.filter(rule => themeForRule(rule.code) === theme) ?? []
-  const ruleGroups = theme === 'followups'
-    ? workRuleGroups.map(group => ({ title: group.title, rules: themeRules.filter(rule => group.rules.includes(rule.code)) }))
-    : [{ title: workThemes.find(group => group.key === theme)?.title ?? 'Aufgaben', rules: themeRules }]
+  const select = (nextTheme: string, rule: string | null = null) => {
+    const key = rule ? `rule:${rule}` : nextTheme
+    setLocalTheme(key); onSelectTheme?.(key); setPage(0)
+  }
+  const rules = response?.rules ?? []
+  const ruleName = (code: string) => rules.find(rule => rule.code === code)?.name ?? code
+  const crmCount = response?.items.filter(item => item.workItemType === 'crm-import' && !item.sourceRuleCode).length ?? 0
 
   return (
     <section className="sales-card worklist-card webpart-card">
@@ -138,24 +137,20 @@ export function WorklistWidget({ compact = false, selectedTheme, onSelectTheme }
         <>
           <nav className="dashboard-secondary-nav worklist-overview-nav" aria-label="Arbeitslistenübersicht">
             <button className={theme === 'all' ? 'is-active' : ''} aria-current={theme === 'all' ? 'page' : undefined} type="button" onClick={() => select('all')}>Alle Vorgänge <strong>{response.items.length}</strong></button>
+            <button className={theme === 'crm-unruled' ? 'is-active' : ''} type="button" onClick={() => select('crm-unruled')}>CRM-Aufgaben ohne Regelbezug ({crmCount})</button>
             {response.items.some(item => themeForRule(item.sourceRuleCode) === 'other') && <button className={theme === 'other' ? 'is-active' : ''} aria-current={theme === 'other' ? 'page' : undefined} type="button" onClick={() => select('other')}>Weitere Vorgänge</button>}
           </nav>
-        <div className={`worklist-browser${selectedTheme !== undefined && !themeRules.length ? ' worklist-browser-full' : ''}`}>
-          {(selectedTheme === undefined || themeRules.length > 0) && <nav className="worklist-rule-nav sales-section-nav" aria-label="Arbeit nach Themen">
-            <p className="worklist-rule-nav-title">Arbeit</p>
-            {selectedTheme === undefined && workThemes.map(group => <div key={group.key}>
-              <button className={`worklist-rule-button${theme === group.key && !selectedRule ? ' is-active' : ''}`} aria-current={theme === group.key && !selectedRule ? 'page' : undefined} onClick={() => select(group.key)}><span>{group.title}</span>{group.key !== 'meetings' && <strong>{response.items.filter(item => themeForRule(item.sourceRuleCode) === group.key).length}</strong>}</button>
-            </div>)}
-            {themeRules.length > 0 && <button type="button" className={`worklist-rule-button${!selectedRule ? ' is-active' : ''}`} aria-current={!selectedRule ? 'page' : undefined} onClick={() => select(theme)}><span>{meetingView || theme === 'meetings' ? 'Terminübersicht' : 'Alle in diesem Bereich'}</span></button>}
-            {ruleGroups.filter(group => group.rules.length).map(group => <details className="worklist-rule-group" key={group.title} open={theme === 'followups' ? undefined : true}>
-              <summary><span>{group.title}</span><strong>{response.items.filter(item => group.rules.some(rule => rule.code === item.sourceRuleCode)).length}</strong></summary>
-              {group.rules.map(rule => <button type="button" key={rule.code} className={`worklist-rule-button worklist-subtopic${selectedRule === rule.code ? ' is-active' : ''}`} aria-current={selectedRule === rule.code ? 'page' : undefined} onClick={() => select(theme, rule.code)} title={`${rule.code}: ${rule.description ?? rule.name}`}><span>{ruleTitles[rule.code] ?? rule.name}</span><strong>{response.items.filter(item => item.sourceRuleCode === rule.code).length}</strong></button>)}
-            </details>)}
-          </nav>}
+        <div className="worklist-browser">
+          <nav className="worklist-rule-nav sales-section-nav" aria-label="Aufgaben nach erzeugendem Filter">
+            <p className="worklist-rule-nav-title">Aufgabenfilter</p>
+            <button type="button" className={`worklist-rule-button${theme === 'all' ? ' is-active' : ''}`} aria-current={theme === 'all' ? 'page' : undefined} onClick={() => select('all')}><span>Alle Aufgaben</span><strong>({response.items.length})</strong></button>
+            {rules.map(rule => <button type="button" key={rule.code} className={`worklist-rule-button${selectedRule === rule.code ? ' is-active' : ''}`} aria-current={selectedRule === rule.code ? 'page' : undefined} onClick={() => select('all', rule.code)} title={rule.description ?? rule.name}><span>{rule.name}</span><strong>({response.items.filter(item => item.sourceRuleCode === rule.code).length})</strong></button>)}
+            <button type="button" className={`worklist-rule-button${theme === 'crm-unruled' ? ' is-active' : ''}`} aria-current={theme === 'crm-unruled' ? 'page' : undefined} onClick={() => select('crm-unruled')}><span>CRM-Aufgaben ohne Regelbezug</span><strong>({crmCount})</strong></button>
+          </nav>
           <div className="worklist-results">
             {meetingView ? <ReportsPage meetingOnly /> : <>
             {!compact && !selectedRule && ['dormant', 'followups', 'renewals'].includes(theme) && <ReportsPage workReport={theme as 'dormant' | 'followups' | 'renewals'} />}
-            <h3>{selectedRule ? ruleTitles[selectedRule] ?? response.rules.find(r => r.code === selectedRule)?.name : workThemes.find(g => g.key === theme)?.title ?? (theme === 'all' ? 'Alle Vorgänge' : 'Weitere Vorgänge')}</h3>
+            <h3>{selectedRule ? ruleName(selectedRule) : workThemes.find(g => g.key === theme)?.title ?? (theme === 'all' ? 'Alle Aufgaben' : theme === 'crm-unruled' ? 'CRM-Aufgaben ohne Regelbezug' : 'Weitere Vorgänge')}</h3>
             {visibleItems.length === 0 && <div className="worklist-empty"><strong>Keine offenen Vorgänge in dieser Auswahl</strong><span>Nach der nächsten CRM-Synchronisation wird die Liste erneut bewertet.</span></div>}
             {visibleItems.length > 0 && <div className={`worklist-list ${compact ? 'worklist-list-compact' : ''}`}>
               {visibleItems.slice(compact ? 0 : currentPage * 25, compact ? 6 : (currentPage + 1) * 25).map(item => (
@@ -163,10 +158,11 @@ export function WorklistWidget({ compact = false, selectedTheme, onSelectTheme }
               <div className="worklist-item-main">
                 <div className="worklist-item-topline">
                   <span className={`priority-badge priority-${item.priorityBand}`}>{{ critical: 'Dringend', high: 'Hoch', medium: 'Normal', low: 'Niedrig' }[item.priorityBand]}</span>
-                  <span className="worklist-type">{item.workItemTypeName}</span>
+                  <span className="worklist-type">{item.sourceRuleCode ? ruleName(item.sourceRuleCode) : item.workItemType === 'crm-import' ? 'CRM-Aufgabe' : item.workItemTypeName}</span>
                 </div>
                 <h3>{item.title}</h3>
-                <p>{item.reason}</p>
+                <p className="worklist-origin">{item.sourceRuleCode ? <>Erstellt durch Aufgabenfilter: <button type="button" className="worklist-origin-link" onClick={() => select('all', item.sourceRuleCode)}>{ruleName(item.sourceRuleCode)}</button>{item.sourceRuleVersion != null && <> · Version {item.sourceRuleVersion}</>}</> : item.workItemType === 'crm-import' ? 'Aus dem CRM übernommen · ohne Regelbezug' : 'Kein erzeugender Aufgabenfilter hinterlegt'}</p>
+                {item.reason && <p>{item.reason}</p>}
                 <div className="worklist-meta">
                   <span>Fällig: <strong>{formatDate(item.dueAt)}</strong></span>
                   {item.ownerName && <span>Zuständig: <strong>{item.ownerName}</strong></span>}

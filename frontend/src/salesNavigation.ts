@@ -28,6 +28,8 @@ export const workRuleGroups = [
 ]
 
 export const dashboardTabs = [
+  { key: 'all', title: 'Alle Aufgaben', area: 'worklist' },
+  { key: 'crm-unruled', title: 'CRM-Aufgaben ohne Regelbezug', area: 'worklist' },
   ...workThemes.map(theme => ({ key: theme.key, title: theme.title, area: 'worklist' as const })),
   { key: 'month', title: 'Monatsreport', area: 'reports' },
   { key: 'team', title: 'Vertriebsteam', area: 'reports' },

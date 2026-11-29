@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useApplicationContext } from '@hammer2fall/identity-platform-react'
 import { IndustrySelection } from './IndustrySelection'
 import type { Goal, Profile, TaskType } from './TaskGoalProfilesPage'
+import { useStableAuthorizedFetch } from './useStableAuthorizedFetch'
 
 type Employee = { id: string; email: string }
 type Plan = {
@@ -19,7 +20,9 @@ function todayInBerlin() {
 }
 
 export function SalesTaskPlansPanel({ profiles, types, industries }: { profiles: Profile[]; types: TaskType[]; industries: string[] }) {
-  const { authorizedFetch } = useApplicationContext()
+  const { authorizedFetch: contextFetch, activeTenantId, user } = useApplicationContext()
+  const authorizedFetch = useStableAuthorizedFetch(contextFetch)
+  const userKey = user ? user.email ?? user.username ?? user.displayName : null
   const [overview, setOverview] = useState<PlanOverview | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [reload, setReload] = useState(0)
@@ -44,7 +47,7 @@ export function SalesTaskPlansPanel({ profiles, types, industries }: { profiles:
       }
     })()
     return () => controller.abort()
-  }, [authorizedFetch, reload])
+  }, [authorizedFetch, activeTenantId, userKey, reload])
 
   function edit(memberId: string, period?: Plan) {
     const current = period ?? (memberId ? overview?.plans.find(p => p.membershipId === memberId) : undefined)
@@ -52,7 +55,7 @@ export function SalesTaskPlansPanel({ profiles, types, industries }: { profiles:
       periodId: period?.id, revision: period?.revision,
       memberId, name: current?.name ?? (memberId ? 'Persönliche Ziele' : ''),
       start: period?.startsOn ?? today, end: period?.endsOn ?? today, industries: current?.configuration.industries ?? [],
-      goals: current?.configuration.goals.filter(g => types.some(t => t.key === g.taskType)) ?? types.map(type => ({ taskType: type.key, dailyTarget: 0 })),
+      goals: current?.configuration.goals.map(g => ({ ...g })) ?? types.map(type => ({ taskType: type.key, dailyTarget: 0 })),
     })
     setChosenProfile('')
     setError('')
@@ -110,11 +113,11 @@ export function SalesTaskPlansPanel({ profiles, types, industries }: { profiles:
   }
 
   const goalSummary = (plan?: Plan) => plan ? <>
-    <ul>{plan.configuration.goals.filter(g => g.dailyTarget > 0 && types.some(t => t.key === g.taskType)).map(goal => <li key={goal.taskType}>{types.find(t => t.key === goal.taskType)?.name ?? goal.taskType}: {goal.dailyTarget} / Tag</li>)}</ul>
+    <ul>{plan.configuration.goals.filter(g => g.dailyTarget > 0 || !types.some(t => t.key === g.taskType)).map(goal => <li key={goal.taskType}>{types.find(t => t.key === goal.taskType)?.name ?? `${goal.taskType} – Filter prüfen`}: {goal.dailyTarget} / Tag</li>)}</ul>
     <p>Branchen: {plan.configuration.industries.join(', ') || 'Alle'}</p>
   </> : 'Noch keine Ziele festgelegt'
 
-  if (loadError) return <section className="sales-panel">
+  if (loadError && !overview) return <section className="sales-panel">
     <p role="alert" className="teams-error">Mitarbeiter- und Zeitraumziele konnten nicht geladen werden.</p>
     <button type="button" className="secondary-button" onClick={() => setReload(value => value + 1)}>Ziele neu laden</button>
   </section>
@@ -123,6 +126,7 @@ export function SalesTaskPlansPanel({ profiles, types, industries }: { profiles:
     .sort((a, b) => (b.startsOn ?? '').localeCompare(a.startsOn ?? ''))
 
   return <>
+    {loadError && <p className="teams-error" role="alert">Aktualisieren fehlgeschlagen. Die bisherigen Daten und dein Entwurf bleiben erhalten.</p>}
     <section className="sales-panel">
       <div className="teams-heading">
         <h2>Ziele für einen Zeitraum</h2>
@@ -157,6 +161,10 @@ export function SalesTaskPlansPanel({ profiles, types, industries }: { profiles:
             }}>Vorlage übernehmen</button>
           </>}
           <IndustrySelection options={industries} selected={draft.industries} onChange={value => setDraft({ ...draft, industries: value })} />
+          {draft.goals.filter(g => !types.some(t => t.key === g.taskType)).map(goal => <div className="teams-error" key={goal.taskType}>
+            <p>Filter fehlt oder ist für die Verteilung ungeeignet: {goal.taskType} ({goal.dailyTarget} / Tag)</p>
+            <button type="button" className="secondary-button" onClick={() => setDraft({ ...draft, goals: draft.goals.filter(g => g.taskType !== goal.taskType) })}>Verweis entfernen</button>
+          </div>)}
           {types.map(type => {
             const goal = draft.goals.find(item => item.taskType === type.key)
             return <div key={type.key}>

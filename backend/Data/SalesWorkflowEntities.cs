@@ -17,6 +17,9 @@ public sealed class SalesWorkItem : SalesEntity
     public DateTimeOffset? AvailableFrom { get; set; }
     public decimal? PriorityScore { get; set; }
     public DateTimeOffset? PriorityCalculatedAt { get; set; }
+    public string Origin { get; set; } = "manual";
+    public Guid? SourceRuleDefinitionId { get; set; }
+    public int? SourceRuleVersion { get; set; }
     public string? SourceRuleCode { get; set; }
     public string? GenerationKey { get; set; }
     public bool HasGenerationSnapshot { get; set; }

@@ -16,11 +16,19 @@ public sealed record TaskRuleCondition(
     [property: Description("Filterquelle: target (ausgewählter CRM-Datensatz), customer (zugehöriger Kunde), deal oder lead (verknüpft über denselben Kunden). Bedingungen derselben Quelle in einer UND-Gruppe treffen denselben Datensatz.")] string Entity = "target");
 [method: JsonConstructor]
 public sealed record TaskRuleConfiguration(
-    [property: Description("CRM-Datenquelle für neue Aufgaben: customer, deal, lead oder contract. Filterdatenquellen werden je Bedingung über entity kombiniert.")] string Source,
-    [property: Description("customer = Bestandskunden mit mindestens einem gewonnenen Deal; acquisition = alle anderen. Dieser feste Filter ist nicht überschreibbar.")] string Scope,
+    [property: Description("Aufgabenquelle aus sales_rule_options.sourceCatalog. Schema 2 kombiniert beliebige registrierte Quellen über bindings; schemaVersion=2 setzen.")] string Source,
+    [property: Description("Kundenbedingung: customer = Bestandskunden mit gewonnenem Deal; acquisition = Nichtbestandskunden ohne gewonnenen Deal. Nur diese zwei Werte, keine zusätzliche Kategorie.")] string Scope,
     [property: Description("Technische Priorität als Ganzzahl von 0 bis 100, nicht 1 bis 5.")] int Priority,
     [property: Description("Fachliche Bedingungen selbst in ODER-Gruppen aus UND-Bedingungen übersetzen; Benutzer nicht nach groups oder JSON fragen.")] TaskRuleCondition[][] Groups)
 {
+    [Description("2 für neue Filter mit allen fachlichen Quellen und expliziten bindings; 1 ist das historische Format.")]
+    public int SchemaVersion { get; init; } = 1;
+    public TaskRuleBinding[] Bindings { get; init; } = [];
+    public string? DueField { get; init; }
+    public int DueOffsetDays { get; init; }
+    public bool RequiresApproval { get; init; }
+    public string NotificationAudience { get; init; } = "none";
+    public TaskRuleEscalation? Escalation { get; init; }
     [Description("Zusätzliche Felder für eine einmalige Aufgabe je Wertekombination: lastContact, status, bei deal auch pipeline/stage, bei contract auch contractEnd. Tenant, Filter, Quelle und Datensatz-ID sind immer enthalten. Leer = einmal je Datensatz. Kein Zeitplan; Werte werden bei Erzeugung eingefroren.")]
     public string[] DeduplicationFields { get; init; } = [];
     [JsonIgnore] public string Category { get; init; } = "";
@@ -57,6 +65,9 @@ public sealed class TaskRuleRow
     public bool PreviousStep { get; init; }
     public bool RequiresApproval { get; init; }
     public int[] MatchingGroups { get; set; } = [];
+    public bool? CanCreate { get; set; }
+    public string? CreationStatus { get; set; }
+    public string? ExternalUrl { get; set; }
 }
 
 public static partial class TaskRuleEngine
@@ -71,11 +82,18 @@ public static partial class TaskRuleEngine
 
     public static TaskRuleDto Describe(SalesRuleDefinition rule) => new(rule.Id, rule.Name, rule.Version,
         rule.IsEnabled, Read(rule), rule.UpdatedAt, rule.UpdatedBy, rule.Description, rule.Code);
+    internal static bool RoutesDirectlyToOwner(string source) => source is not
+        ("customer" or "lead" or "deal" or "contract" or "offer" or "order" or "invoice" or "service-case" or "work-item");
     public static TaskRuleConfiguration Read(SalesRuleDefinition rule)
     {
         using var json = JsonDocument.Parse(rule.ParametersJson!);
         JsonElement Field(string key) => json.RootElement.EnumerateObject().FirstOrDefault(p => p.Name.Equals(key, StringComparison.OrdinalIgnoreCase)).Value;
         string? Text(string key) => Field(key).ValueKind == JsonValueKind.String ? Field(key).GetString() : null;
+        if (Field("schemaVersion") is { ValueKind: JsonValueKind.Number } schema && schema.GetInt32() == 2)
+        {
+            var config = json.RootElement.Deserialize<TaskRuleConfiguration>(new JsonSerializerOptions(JsonSerializerDefaults.Web) { PropertyNameCaseInsensitive = true })!;
+            return config.Scope == "internal" ? config with { Scope = "acquisition" } : config;
+        }
         var legacy = Text("category") ?? TaskRuleDefaults.Definitions.FirstOrDefault(d => d.Code == rule.Code)?.Configuration.Category ?? "";
         return new TaskRuleConfiguration(Text("source")!, Text("scope") ?? (legacy == "renewal-conversation" ? "customer" : "acquisition"),
             Field("priority").GetInt32(), Field("groups").Deserialize<TaskRuleCondition[][]>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!)
@@ -87,6 +105,8 @@ public static partial class TaskRuleEngine
     public static void Validate(TaskRuleConfiguration config)
     {
         if (config is null) throw new ArgumentException("Die Regeldefinition fehlt.");
+        if (config.SchemaVersion == 2) { TaskRuleGraphValidation.Validate(config); return; }
+        if (config.SchemaVersion != 1) throw new ArgumentException("Unbekannte Filterversion.");
         if (config.Source is not ("customer" or "deal" or "lead" or "contract" or "work-item"))
             throw new ArgumentException("source muss customer, deal, lead oder contract sein.");
         if (config.Scope is not ("customer" or "acquisition"))
@@ -132,6 +152,7 @@ public static partial class TaskRuleEngine
     public static async Task ValidateReferencesAsync(SalesPlattformDbContext db, TaskRuleConfiguration config, CancellationToken ct)
     {
         Validate(config);
+        if (config.SchemaVersion == 2) return;
         if (config.Source == "work-item") throw new ArgumentException("Aufgabenfilter müssen CRM-Daten auswählen und neue Aufgaben erzeugen. Alte Arbeitsvorgangsfilter können nicht mehr gespeichert oder aktiviert werden. Bitte Kunde, Lead, Deal oder Vertrag und passende CRM-Bedingungen wählen.");
         foreach (var c in config.Groups.SelectMany(g => g).Where(c => c.Field is "pipeline" or "stage"))
         {
@@ -256,7 +277,7 @@ public static partial class TaskRuleEngine
             && !db.SalesWorkItems.Any(w => (w.Status == "open" || w.Status == "scheduled" || w.Status == "snoozed")
                 && w.WorkItemType.StartsWith(WorkTypePrefix)
                 && w.Relations.Any(r => r.RelationRole == "primary" && r.TargetType == config.Source && r.TargetId == row.Id))
-            && !db.SalesTaskAssignments.Any(a => a.TargetType == config.Source && a.TargetId == row.Id
+            && !db.SalesTaskAssignments.Any(a => a.RuleScope != "crm" && a.TargetType == config.Source && a.TargetId == row.Id
                 && db.SalesWorkItems.Any(w => w.Id == a.WorkItemId && (w.Status == "open" || w.Status == "scheduled" || w.Status == "snoozed"))));
     }
 
@@ -280,10 +301,13 @@ public static partial class TaskRuleEngine
     public static async Task<int> MaterializeAsync(SalesPlattformDbContext db, DateTimeOffset now, CancellationToken ct, IReadOnlySet<string>? applicableRules = null)
     {
         var storedRules = await db.SalesRuleDefinitions.Where(r => r.AutomationMode == Mode).ToArrayAsync(ct);
+        if (storedRules.Any(r => Read(r).SchemaVersion == 2))
+            return await TaskRuleGraphEngine.MaterializeAsync(db, now, ct, applicableRules);
         var rules = storedRules;
         if (rules.Length == 0) return 0;
+        var legacyCodes = rules.Select(r => r.Code).ToArray();
         var existing = await db.SalesWorkItems.Include(w => w.Relations)
-            .Where(w => w.WorkItemType.StartsWith(WorkTypePrefix)
+            .Where(w => w.WorkItemType.StartsWith(WorkTypePrefix) && legacyCodes.Contains(w.SourceRuleCode!)
                 && (w.Status == "open" || w.Status == "scheduled" || w.Status == "snoozed")).ToArrayAsync(ct);
         var assigned = await db.SalesTaskAssignments.Select(a => a.WorkItemId).ToHashSetAsync(ct);
         foreach (var source in new[] { "lead", "deal", "customer", "contract" })
@@ -334,6 +358,7 @@ public static partial class TaskRuleEngine
                     GenerationKey = key, HasGenerationSnapshot = true, GenerationContractEndAt = row.EndAt,
                     GenerationLastContactAt = row.LastContactAt, GenerationStatus = row.Status,
                     GenerationPipelineId = row.PipelineId, GenerationStageId = row.StageId,
+                    Origin = "rule", SourceRuleDefinitionId = rule.Id, SourceRuleVersion = rule.Version,
                     WorkItemType = WorkTypePrefix + rule.Code, Status = "open",
                     Title = ($"{rule.Name.Trim()} · {row.Name}") is var title && title.Length > 500 ? title[..500] : title,
                     Reason = $"Eigene Regel „{rule.Name}“ (Version {rule.Version}). Pipeline: {row.Pipeline ?? "–"}; Stufe: {row.Stage ?? "–"}.",

@@ -32,7 +32,7 @@ internal sealed partial class SalesDraftCompletionClient(IChatClient inner, Func
             history.AddRange(response.Response.Messages);
             history.Add(new ChatMessage(ChatRole.System,
                 "Es existiert noch keine Bestätigungskarte. Dein Textvorschlag kann nicht gespeichert werden. " +
-                "Setze den ursprünglichen Auftrag mit den vorhandenen Kriterien fort: Fehlende Fachinformationen über sales_model_info/sales_rule_options laden, " +
+                "Setze den ursprünglichen Auftrag mit den vorhandenen Kriterien fort: Für Filter fehlende Fachinformationen gesammelt über sales_rule_options laden; bereits geladene Informationen verwenden, " +
                 "bei einem beauftragten Filter sales_preview_rule und anschließend sales_prepare_rule verwenden. " +
                 "Diese Werkzeuge speichern nicht; sie benötigen keine zusätzliche Zustimmung. Erst die resultierende Karte fragt nach Zustimmung. " +
                 "Keine neuen fachlichen Kriterien oder Zustimmung erfinden. Falls wirklich eine fachliche Angabe fehlt, frage nur danach. " +

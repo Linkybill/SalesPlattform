@@ -24,6 +24,15 @@ public sealed record AssignedSalesTask(Guid Id, string TaskType, string Title, s
 {
     public string? RuleCode { get; init; }
     public bool IsRepresentation { get; init; }
+    public string? TargetName { get; init; }
+    public string? TargetType { get; init; }
+    public string? CustomerName { get; init; }
+    public string? Phone { get; init; }
+    public string? Email { get; init; }
+    public string? OwnerName { get; init; }
+    public DateTimeOffset? DueAt { get; init; }
+    public string? Description { get; init; }
+    public string? Status { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public Guid WorkItemId { get; init; }
 }
@@ -190,8 +199,15 @@ public sealed partial class SalesTaskPlanningService(PlatformTenantDbContextFact
         var urls = links.Where(l => Uri.TryCreate(l.ExternalUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
             .GroupBy(l => (l.InternalEntityType, l.InternalEntityId)).ToDictionary(l => l.Key, l => l.First().ExternalUrl);
         var workIds = assignments.Select(a => a.WorkItemId).ToArray();
-        var sourceRules = await db.SalesWorkItems.AsNoTracking().Where(w => workIds.Contains(w.Id))
-            .ToDictionaryAsync(w => w.Id, w => w.SourceRuleCode, ct);
+        var works = await db.SalesWorkItems.AsNoTracking().Include(w => w.Owner).Where(w => workIds.Contains(w.Id))
+            .ToDictionaryAsync(w => w.Id, ct);
+        var leads = await db.SalesLeads.AsNoTracking().Where(x => targetIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var deals = await db.SalesDeals.AsNoTracking().Where(x => targetIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var contracts = await db.SalesContracts.AsNoTracking().Where(x => targetIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var customerIds = leads.Values.Select(x => x.CustomerId).Concat(deals.Values.Select(x => x.CustomerId))
+            .Concat(contracts.Values.Select(x => (Guid?)x.CustomerId)).Where(x => x.HasValue).Select(x => x!.Value)
+            .Concat(targetIds).Distinct().ToArray();
+        var customers = await db.SalesCustomers.AsNoTracking().Where(x => customerIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         var taskLinks = await (from link in db.IntegrationEntityLinks.AsNoTracking()
                                join activity in db.SalesActivities.AsNoTracking() on link.InternalEntityId equals activity.Id
                                where link.WorkItemId.HasValue && workIds.Contains(link.WorkItemId.Value)
@@ -205,11 +221,27 @@ public sealed partial class SalesTaskPlanningService(PlatformTenantDbContextFact
             crmTasks.TryGetValue(a.WorkItemId, out var crmTask) && Uri.TryCreate(crmTask.ExternalUrl, UriKind.Absolute, out var uri)
                 && uri.Scheme == Uri.UriSchemeHttps ? crmTask.ExternalUrl : null,
             crmTask?.Result, a.CrmCompletedAt) { WorkItemId = a.WorkItemId, IsRepresentation = a.MembershipId != member,
-                RuleCode = AssignmentRuleCode(a, sourceRules.GetValueOrDefault(a.WorkItemId)) }).ToArray();
+                RuleCode = AssignmentRuleCode(a, works.GetValueOrDefault(a.WorkItemId)?.SourceRuleCode),
+                TargetType = a.TargetType,
+                TargetName = a.TargetType switch {
+                    "customer" => customers.GetValueOrDefault(a.TargetId)?.Name,
+                    "lead" => leads.GetValueOrDefault(a.TargetId)?.Name,
+                    "deal" => deals.GetValueOrDefault(a.TargetId)?.Name,
+                    "contract" => contracts.GetValueOrDefault(a.TargetId)?.ContractNumber,
+                    _ => null },
+                CustomerName = customers.GetValueOrDefault(a.TargetType == "customer" ? a.TargetId
+                    : leads.GetValueOrDefault(a.TargetId)?.CustomerId ?? deals.GetValueOrDefault(a.TargetId)?.CustomerId
+                    ?? contracts.GetValueOrDefault(a.TargetId)?.CustomerId ?? Guid.Empty)?.Name,
+                Phone = leads.GetValueOrDefault(a.TargetId)?.Phone,
+                Email = leads.GetValueOrDefault(a.TargetId)?.Email,
+                DueAt = works.GetValueOrDefault(a.WorkItemId)?.DueAt,
+                OwnerName = works.GetValueOrDefault(a.WorkItemId)?.Owner?.DisplayName,
+                Description = works.GetValueOrDefault(a.WorkItemId)?.Reason,
+                Status = works.GetValueOrDefault(a.WorkItemId)?.Status }).ToArray();
     }
 
     public static string AssignmentRuleCode(SalesTaskAssignment assignment, string? sourceRule)
-        => assignment.RuleCode ?? (sourceRule?.StartsWith("USR-", StringComparison.Ordinal) == true ? sourceRule
+        => assignment.RuleScope == "crm" ? CrmImportedTaskService.NavigationCode : assignment.RuleCode ?? (sourceRule?.StartsWith("USR-", StringComparison.Ordinal) == true ? sourceRule
             : TaskRuleDefaults.Definitions.FirstOrDefault(d => d.Configuration.Category == assignment.TaskType)?.Code)
             ?? $"legacy:{assignment.TaskType}";
 
@@ -239,6 +271,7 @@ public sealed partial class SalesTaskPlanningService(PlatformTenantDbContextFact
         return codes.Select(code => {
             var rule = known.GetValueOrDefault(code);
             var fallback = TaskRuleDefaults.Definitions.FirstOrDefault(d => d.Code == code);
+            if (code == CrmImportedTaskService.NavigationCode) return new MyTaskRule(code, "Aufgaben ohne Regelbezug (aus CRM)", "Zuständigkeit aus dem CRM, übernommen über die Benutzerzuordnung. Keine mengenbasierte Verteilung.", counts.GetValueOrDefault(code));
             return new MyTaskRule(code, rule?.Name ?? fallback?.Title ?? "Bisherige Aufgaben ohne verfügbare Regel",
                 rule?.Description ?? fallback?.Description, counts.GetValueOrDefault(code));
         }).OrderBy(r => r.Title).ThenBy(r => r.Code).ToArray();
@@ -302,13 +335,13 @@ public sealed partial class SalesTaskPlanningService(PlatformTenantDbContextFact
             .Concat(period is null ? [] : period.Audience.Distinct().Select(member => new Recipient(member, period.Id, Describe(period).Configuration))).ToArray();
         if (recipients.Length == 0) return careAdded;
 
-        var previous = await db.SalesTaskAssignments.AsNoTracking().Where(a => a.AssignedOn == today).ToArrayAsync(ct);
+        var previous = await db.SalesTaskAssignments.AsNoTracking().Where(a => a.AssignedOn == today && a.RuleScope != "crm").ToArrayAsync(ct);
         var usedTargets = previous.Select(a => (a.TargetType, a.TargetId)).ToHashSet();
         var workIds = previous.Select(a => a.WorkItemId).ToArray();
         var sources = await db.SalesWorkItems.AsNoTracking().Where(w => workIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.SourceRuleCode, ct);
         var previousByRecipient = previous.ToLookup(a => (a.MembershipId, Rule: AssignmentRuleCode(a, sources.GetValueOrDefault(a.WorkItemId))));
         var enabled = await db.SalesRuleDefinitions.AsNoTracking().Where(r => r.AutomationMode == TaskRuleEngine.Mode && r.IsEnabled).ToArrayAsync(ct);
-        var rules = enabled.Where(rule => TaskRuleEngine.Read(rule).Scope == "acquisition" && recipients.Any(r => r.Configuration.Goals.Any(g => g.TaskType == rule.Code
+        var rules = enabled.Where(rule => TaskRuleEngine.Read(rule).Scope == "acquisition" && !TaskRuleEngine.RoutesDirectlyToOwner(TaskRuleEngine.Read(rule).Source) && recipients.Any(r => r.Configuration.Goals.Any(g => g.TaskType == rule.Code
             && g.DailyTarget > previousByRecipient[(r.Member, rule.Code)].Count())))
             .OrderByDescending(r => TaskRuleEngine.Read(r).Priority).ThenBy(r => r.Id).ToArray();
         var codes = rules.Select(r => r.Code).ToHashSet();
@@ -402,7 +435,7 @@ public sealed partial class SalesTaskPlanningService(PlatformTenantDbContextFact
             .OrderByDescending(w => w.PriorityScore).ThenBy(w => w.DueAt).ThenBy(w => w.Id).ToArrayAsync(ct);
         var reserved = await (from a in db.SalesTaskAssignments.AsNoTracking()
                               join w in db.SalesWorkItems.AsNoTracking() on a.WorkItemId equals w.Id
-                              where w.Status == "open" || w.Status == "scheduled" || w.Status == "snoozed"
+                              where a.RuleScope != "crm" && (w.Status == "open" || w.Status == "scheduled" || w.Status == "snoozed")
                               select new { a.TargetType, a.TargetId }).Distinct().ToArrayAsync(ct);
         var reservedTargets = reserved.Select(r => (r.TargetType, r.TargetId)).ToHashSet();
         var related = items.Select(w => (Work: w, Target: w.Relations.FirstOrDefault(r => r.RelationRole == "primary")))
@@ -430,6 +463,7 @@ public sealed partial class SalesTaskPlanningService(PlatformTenantDbContextFact
             .Concat(db.SalesInvoices.Where(o => otherIds.Contains(o.Id) && o.IsActive && o.SourceDeletedAt == null)
                 .Select(o => new { Type = "invoice", o.Id, o.CustomerId }))
             .ToDictionaryAsync(o => (o.Type, o.Id), o => o.CustomerId, ct);
+        TaskRuleGraph? graph = null;
         var results = new List<Candidate>();
         var evaluated = new List<(SalesWorkItem Work, SalesWorkItemRelation Target, TaskRuleRow Row, string? Industry)>();
         foreach (var (work, target) in related)
@@ -486,7 +520,9 @@ public sealed partial class SalesTaskPlanningService(PlatformTenantDbContextFact
             }
             else
             {
-                var matchingTargets = await TaskRuleEngine.Query(db, configuration, now).Select(r => r.Id).ToHashSetAsync(ct);
+                var matchingTargets = configuration.SchemaVersion == 2
+                    ? (graph ??= await TaskRuleGraph.LoadAsync(db, now, ct)).Match(configuration, now, ct).Select(r => r.Id).ToHashSet()
+                    : await TaskRuleEngine.Query(db, configuration, now).Select(r => r.Id).ToHashSetAsync(ct);
                 foreach (var e in evaluated.Where(e => e.Work.WorkItemType.StartsWith(TaskRuleEngine.WorkTypePrefix)
                     && e.Work.SourceRuleCode == definition.Code && e.Target.TargetType == configuration.Source && matchingTargets.Contains(e.Target.TargetId)))
                     results.Add(new Candidate(e.Work, e.Target.TargetType, e.Target.TargetId, definition.Code, e.Industry, definition.Code));

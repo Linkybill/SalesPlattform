@@ -15,7 +15,7 @@ internal sealed partial class SalesOperationsTools
     private const string PrepareRule = "sales_prepare_rule";
     private const string ActivateRule = "sales_prepare_rule_activation";
     private const string DeactivateRule = "sales_prepare_rule_deactivation";
-    private const string RuleOptionsInfo = "Liefert erlaubte Aufgabenziele, Regelbereiche, kombinierbare Filterquellen, Felder und Operatoren und echte Pipeline-/Stufen-IDs für Aufgabenfilter. search filtert Pipeline- oder Stufennamen; offset blättert. Nur Mandantenadministratoren. Keine Schreibwirkung.";
+    private const string RuleOptionsInfo = "Liefert gemeinsam Filteranleitung, Empfehlungen für Aufgabenfälle, erlaubte Aufgabenziele, Regelbereiche, kombinierbare Filterquellen, Felder und Operatoren und echte Pipeline-/Stufen-IDs für Aufgabenfilter. search filtert Pipeline- oder Stufennamen; offset blättert. Nur Mandantenadministratoren. Keine Schreibwirkung.";
     private const string ListRulesInfo = "Listet gespeicherte Aufgabenfilter nach Name/Beschreibung, mit IDs, Version und Aktivstatus. Keine Schreibwirkung; offset blättert.";
     private const string GetRuleInfo = "Lädt die vollständige gespeicherte Aufgabenfilter samt Beschreibung, Filterdefinition und Version. Vor einer Änderung verwenden.";
     private const string PreviewRuleInfo = "Prüft eine vollständige Regeldefinition ohne sie zu speichern. Für Änderungen ruleId und gelesene Version angeben; neue Regeln mit Version 0. Liefert Trefferzahl und höchstens fünf Beispiele mit Treffergründen.";
@@ -48,7 +48,7 @@ internal sealed partial class SalesOperationsTools
     ];
 
     [McpServerTool(Name = RuleOptions, ReadOnly = true), Description(RuleOptionsInfo)]
-    public async Task<object> RuleOptionsAsync(CancellationToken cancellationToken, string? search = null, int offset = 0)
+    public async Task<object> RuleOptionsAsync(CancellationToken cancellationToken, string? search = null, int offset = 0, string? source = null)
     {
         var catalog = await rules.ListAsync(User, cancellationToken, initializeDefaults: false);
         search = Search(search);
@@ -56,7 +56,15 @@ internal sealed partial class SalesOperationsTools
         var pipelines = catalog.Pipelines.Where(p => search is null || p.Name.Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
         var stages = catalog.Stages.Where(s => search is null || s.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
             || catalog.Pipelines.Any(p => p.Id == s.PipelineId && p.Name.Contains(search, StringComparison.OrdinalIgnoreCase))).ToArray();
-        return new { sources = new[] { "customer", "deal", "lead", "contract" }, fields = RuleFields,
+        if (source is not null && !TaskRuleDataCatalog.Sources.Any(s => s.Key == source)) throw new ArgumentException("Unbekannte Datenquelle.");
+        return new { guidance = new { filters = GetModelInfo("filters"), taskCases = CaseRecommendations },
+            schemaVersion = 2,
+            sources = TaskRuleDataCatalog.Sources.Select(s => s.Key).ToArray(),
+            sourceCatalog = TaskRuleDataCatalog.Sources.Select(s => new { s.Key, s.Name }),
+            sourceFields = TaskRuleDataCatalog.Sources.Where(s => s.Key == source).ToArray(),
+            links = TaskRuleDataCatalog.Links.Where(l => source is null || l.From == source).ToArray(),
+            fieldCatalogUsage = "Für Felder einer Quelle dieses Werkzeug mit source=<key> aufrufen. schemaVersion=2 verwendet sourceFields, bindings und generische Operatoren; fields beschreibt nur das alte Format.",
+            fields = RuleFields,
             valueFormat = "value ist eine Zeichenkette. Bei present/missing leer lassen. Tageszahlen als ganze Zahl 1–36500. Pipeline/Stufe ausschließlich mit IDs aus diesem Katalog. Keine SQL-Ausdrücke.",
             operators = new[] {
                 new { key = "eq", meaning = "Exakter Vergleich; fehlende Werte erfüllen ihn nicht." },
@@ -181,6 +189,8 @@ internal sealed partial class SalesOperationsTools
             + (c.Operator is "present" or "missing" ? "" : Value(c)) + (c.Operator is "olderThan" or "withinDays" ? " Tagen" : "");
         return [name, description ?? "", $"Aufgabenziel: {config.Source}; Regelbereich: {config.Scope}; Priorität: {config.Priority}.",
             "Aufgabenfall: " + TaskRuleEngine.DescribeCase(config),
+            .. config.Bindings.Select(b => $"Verknüpfung {b.Alias}: {b.From} → {b.Source}, {b.ForeignKey}, Richtung {(b.Reverse ? "zugehörige Datensätze" : "referenzierter Datensatz")}, {(b.Quantifier == "none" ? "kein Treffer" : "mindestens ein Treffer")}."),
+            $"Fälligkeit: {config.DueField ?? "bei Erstellung"}, Versatz {config.DueOffsetDays} Tage. Fachliche Freigabe erforderlich: {config.RequiresApproval}.",
             .. config.Groups.Select((group, index) => $"{(index == 0 ? "Gruppe" : "ODER Gruppe")} {index + 1}: "
                 + string.Join(" UND ", group.Select(ConditionText))),
             config.Source == "work-item" ? "Ordnet vorhandene Vorgänge zu; erzeugt keine neuen Aufgaben."

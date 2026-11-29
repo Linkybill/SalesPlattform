@@ -7,6 +7,24 @@ namespace SalesPlattform.Backend.Strategy;
 public sealed class SalesChatSkills
 {
     internal const string RuleInstructions = """
+        NEUES EINHEITLICHES FILTERMODELL: Für neue Filter schemaVersion=2 setzen.
+        sales_rule_options liefert sourceCatalog (alle fachlichen Quellen) und links (zulässige Beziehungen).
+        Lade sourceFields bedarfsgerecht mit sales_rule_options(source=<key>) für jede verwendete Quelle.
+        Verwende deren Feldkeys, Typen und Operatoren. Die darunter beschriebenen kurzen Feldkeys gelten
+        als Kompatibilität für Schema 1; sourceFields ist für Schema 2 maßgeblich.
+        Mehrere Quellen: configuration.bindings=[{alias:"kunde",source:"customer",from:"target",foreignKey:"customerId",reverse:false,quantifier:"any"}].
+        from ist target oder ein vorheriger Alias; foreignKey/reverse exakt aus links übernehmen.
+        Gruppenbedingungen setzen entity auf target oder den Alias. Alle Bedingungen einer Quelle prüfen
+        denselben Datensatz. Mehrere Bindings derselben Quelle sind erlaubt. none prüft Abwesenheit eines
+        passenden verknüpften Datensatzes; keine freien Kreuzprodukte oder erfundenen Beziehungen.
+        Es gibt nur zwei Kundenbedingungen: customer (Bestandskunden mit gewonnenem Deal) und
+        acquisition (Nichtbestandskunden ohne gewonnenen Deal). Keine zusätzliche Filterkategorie anlegen.
+        Quellen ohne Kundenstatus verwenden acquisition; direkte Zuständigkeit bei Mitarbeiterprüfungen
+        wird aus der Aufgabenquelle abgeleitet und nicht über Akquisemengen verteilt.
+        Aufgabenfälle dürfen beliebige stabile Felder der Aufgabenquelle aus sourceFields verwenden (maximal 8).
+        dueField und dueOffsetDays bestimmen nur die Aufgabenfälligkeit, keinen Ausführungszeitplan.
+        requiresApproval ist eine fachliche Freigabe der Aufgabe, niemals eine Erlaubnis zum CRM-Schreiben.
+
         Ein Aufgabenfilter enthält keine Zuweisung an Team oder Person, keinen Verteilungsmodus
         (auch nicht „unverteilte Aufgaben“), keine Aufgabenmenge und keinen Zeitplan.
         Frage diese Angaben bei der Regelanlage nicht ab. Ein Auftrag, eine Regel anzulegen, ist kein Auftrag
@@ -51,7 +69,8 @@ public sealed class SalesChatSkills
         Datensatz-ID, Quelle, Filter und Tenant sind immer enthalten. Erlaube erneute Verlängerungsaufgaben
         mit ["contractEnd"], erneute Kontaktzyklen mit ["lastContact"]. Leere Liste = nur einmal je Datensatz.
         Auswahl und erlaubte Quellen aus sales_rule_options.deduplication übernehmen. Schlage bei Neuanlage
-        aktiv einen passenden Aufgabenfall vor: Lade dazu sales_model_info(topic='task_cases'). Leite die
+        aktiv einen passenden Aufgabenfall vor: Die Empfehlungen stehen bereits in sales_rule_options.guidance;
+        nur wenn diese fehlen, lade sales_model_info(topic='task_cases'). Leite die
         Empfehlung aus Zweck, Quelle und erlaubten Feldern ab; frage nicht nach technischen Schlüsseln.
         Erkläre im bestätigungspflichtigen Vorschlag, wann die erste und wann erneut eine Aufgabe entsteht.
         Nicht eigenmächtig Wiederholungen aktivieren. Gleiche Kombination bleibt
@@ -113,5 +132,5 @@ public sealed class SalesChatSkills
     public static string DailyPlan() => SalesChatDomain.Bootstrap + "\nLade zuerst sales_model_info mit topic=distribution.";
 
     [McpServerPrompt(Name = "sales_task_rules"), Description("Aufgabenregeln aus einer fachlichen Beschreibung aufbauen, prüfen und zur Bestätigung vorbereiten.")]
-    public static string TaskRules() => SalesChatDomain.Bootstrap + "\nLade zuerst sales_model_info mit topic=filters.";
+    public static string TaskRules() => SalesChatDomain.Bootstrap + "\nLade zuerst sales_rule_options mit Anleitung, Aufgabenfällen und Feldkatalog.";
 }

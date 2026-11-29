@@ -3834,7 +3834,8 @@ namespace SalesPlattform.Backend.Data.Migrations
                     b.HasIndex("TenantId", "MembershipId", "AssignedOn");
 
                     b.HasIndex("TenantId", "AssignedOn", "TargetType", "TargetId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"RuleScope\" IS DISTINCT FROM 'crm'");
 
                     b.ToTable("sales_task_assignments", (string)null);
                 });
@@ -4094,6 +4095,17 @@ namespace SalesPlattform.Backend.Data.Migrations
 
                     b.Property<DateTimeOffset?>("SnoozedUntil")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid?>("SourceRuleDefinitionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("SourceRuleVersion")
+                        .HasColumnType("integer");
 
                     b.Property<string>("SourceRuleCode")
                         .HasMaxLength(50)

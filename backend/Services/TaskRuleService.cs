@@ -13,12 +13,16 @@ namespace SalesPlattform.Backend.Services;
 public sealed record TaskRuleActivation(int Version, string? PreviewToken);
 public sealed record TaskRulePipeline(Guid Id, string Name);
 public sealed record TaskRuleStage(Guid Id, string Name, Guid PipelineId);
-public sealed record TaskRuleCatalog(TaskRuleDto[] Rules, TaskRulePipeline[] Pipelines, TaskRuleStage[] Stages);
+public sealed record TaskRuleCatalog(TaskRuleDto[] Rules, TaskRulePipeline[] Pipelines, TaskRuleStage[] Stages)
+{
+    public TaskRuleDataCatalog.Source[] Sources => TaskRuleDataCatalog.Sources;
+    public TaskRuleDataCatalog.Link[] Links => TaskRuleDataCatalog.Links;
+}
 public sealed record TaskRulePreview(int Matches, int Available, TaskRuleRow[] Examples, string PreviewToken,
     DateTimeOffset EvaluatedAt, string Explanation);
 
 public sealed class TaskRuleService(PlatformTenantDbContextFactory<SalesPlattformDbContext> factory,
-    TenantAdminAccessService authorization, IDataProtectionProvider protection)
+    TenantAdminAccessService authorization, IDataProtectionProvider protection, SalesApplicationSettingsService? settings = null)
 {
     private async Task RequireAdmin(ClaimsPrincipal user, CancellationToken ct)
     {
@@ -34,6 +38,8 @@ public sealed class TaskRuleService(PlatformTenantDbContextFactory<SalesPlattfor
         {
             await using var transaction = await SalesTaskPlanningService.LockAsync(db, ct);
             await TaskRuleDefaults.EnsureAsync(db, ct);
+            if (settings is not null) await TaskRuleLegacyMigration.EnsureAsync(db,
+                await settings.GetRuleConfigurationAsync(db.CurrentTenantId, user.FindFirstValue("sub"), ct), DateTimeOffset.UtcNow, ct);
             if (transaction is not null) await transaction.CommitAsync(ct);
         }
         var rules = await db.SalesRuleDefinitions.AsNoTracking().Where(r => r.AutomationMode == TaskRuleEngine.Mode)
@@ -133,20 +139,36 @@ public sealed class TaskRuleService(PlatformTenantDbContextFactory<SalesPlattfor
         var now = DateTimeOffset.UtcNow;
         int matchCount, availableCount;
         TaskRuleRow[] examples;
-        if (config.Source == "work-item")
+        HashSet<Guid> availableIds;
+        if (config.SchemaVersion == 2)
+        {
+            var graph = await TaskRuleGraph.LoadAsync(db, now, ct);
+            var matches = graph.Match(config, now, ct);
+            var existing = await db.SalesWorkItems.AsNoTracking().Include(w => w.Relations).ToArrayAsync(ct);
+            matchCount = matches.Length;
+            availableIds = TaskRuleGraphEngine.Available(rule, config, matches, existing).Select(r => r.Id).ToHashSet();
+            availableCount = availableIds.Count;
+            var matchedGroups = config.Groups.Select((group, index) => new { Index = index + 1,
+                Ids = graph.Match(config with { Groups = [group] }, now, ct).Select(r => r.Id).ToHashSet() }).ToArray();
+            examples = matches.OrderBy(r => r.Name).ThenBy(r => r.Id).Take(20)
+                .Select(row => TaskRuleGraphEngine.Describe(row, matchedGroups.Where(g => g.Ids.Contains(row.Id)).Select(g => g.Index).ToArray())).ToArray();
+        }
+        else if (config.Source == "work-item")
         {
             var rows = await SalesTaskPlanningService.PreviewAssignmentRuleAsync(db, config, now, ct);
             matchCount = availableCount = rows.Length;
+            availableIds = rows.Select(r => r.Id).ToHashSet();
             examples = rows.OrderBy(r => r.Name).ThenBy(r => r.Id).Take(20).ToArray();
         }
         else
         {
             var matches = TaskRuleEngine.Query(db, config, now);
             matchCount = await matches.CountAsync(ct);
-            availableCount = await TaskRuleEngine.Available(db, rule, config, now).CountAsync(ct);
+            availableIds = await TaskRuleEngine.Available(db, rule, config, now).Select(r => r.Id).ToHashSetAsync(ct);
+            availableCount = availableIds.Count;
             examples = await matches.OrderBy(r => r.Name).ThenBy(r => r.Id).Take(20).ToArrayAsync(ct);
         }
-        if (config.Source != "work-item")
+        if (config.Source != "work-item" && config.SchemaVersion == 1)
         {
             var groups = examples.ToDictionary(e => e.Id, _ => new List<int>());
             var ids = groups.Keys.ToArray();
@@ -154,6 +176,24 @@ public sealed class TaskRuleService(PlatformTenantDbContextFactory<SalesPlattfor
                 foreach (var id in await TaskRuleEngine.Query(db, config with { Groups = [config.Groups[index]] }, now)
                     .Where(r => ids.Contains(r.Id)).Select(r => r.Id).ToArrayAsync(ct)) groups[id].Add(index + 1);
             foreach (var example in examples) example.MatchingGroups = groups[example.Id].ToArray();
+        }
+        var exampleIds = examples.Select(e => e.Id).ToArray();
+        var exampleLinks = await db.IntegrationEntityLinks.AsNoTracking()
+            .Where(l => l.InternalEntityType == config.Source && exampleIds.Contains(l.InternalEntityId) && l.SourceDeletedAt == null && l.ExternalUrl != null)
+            .OrderByDescending(l => l.LastSeenAt).ToArrayAsync(ct);
+        var openTargets = await db.SalesWorkItems.AsNoTracking()
+            .Where(w => w.Origin != "crm" && (w.Status == "open" || w.Status == "scheduled" || w.Status == "snoozed"))
+            .SelectMany(w => w.Relations.Where(r => r.RelationRole == "primary" && r.TargetType == config.Source && exampleIds.Contains(r.TargetId)))
+            .Select(r => r.TargetId).ToHashSetAsync(ct);
+        foreach (var example in examples)
+        {
+            example.CanCreate = config.Source != "work-item" && availableIds.Contains(example.Id);
+            example.CreationStatus = config.Source == "work-item" ? "Altdefinition: erzeugt keine neuen Aufgaben"
+                : example.CanCreate == true ? "Neuer Aufgabenfall verfügbar"
+                : openTargets.Contains(example.Id) ? "Bereits eine offene Filteraufgabe an diesem Datensatz"
+                : "Aufgabenfall bereits vorhanden oder Datensatz bereits reserviert";
+            var url = exampleLinks.FirstOrDefault(l => l.InternalEntityId == example.Id)?.ExternalUrl;
+            example.ExternalUrl = Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps ? url : null;
         }
         var proof = new PreviewProof(db.CurrentTenantId, user.FindFirstValue("sub") ?? throw new UnauthorizedAccessException(),
             rule.Id, rule.Version, Fingerprint(rule), now.AddMinutes(10));
@@ -186,6 +226,26 @@ public sealed class TaskRuleService(PlatformTenantDbContextFactory<SalesPlattfor
         await CustomerOwnershipService.RequestAsync(db, ct);
         if (transaction is not null) await transaction.CommitAsync(ct);
         return TaskRuleEngine.Describe(rule);
+    }
+
+    public async Task<int> DeleteAsync(Guid id, int version, ClaimsPrincipal user, CancellationToken ct)
+    {
+        await RequireAdmin(user, ct);
+        await using var session = await factory.OpenAsync(ct);
+        var db = session.Context;
+        await using var transaction = await SalesTaskPlanningService.LockAsync(db, ct);
+        var rule = await Find(db, id, ct);
+        CheckVersion(rule, version);
+        var removed = await TaskRuleReferences.RemoveAsync(db, [rule.Code], ct);
+        // Keep the original ID/code for historical tasks and prevent default seeding from recreating it.
+        rule.AutomationMode = "deleted-task-filter";
+        rule.IsEnabled = false;
+        rule.Version++;
+        rule.UpdatedAt = DateTimeOffset.UtcNow;
+        rule.UpdatedBy = user.FindFirstValue("sub");
+        await db.SaveChangesAsync(ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
+        return removed;
     }
 
     public void ValidateProof(string? token, SalesRuleDefinition rule, Guid tenant, string? subject, DateTimeOffset now)
@@ -228,6 +288,8 @@ public static class TaskRuleEndpoints
         group.MapPost("/", async (TaskRuleInput input, ClaimsPrincipal user, TaskRuleService service, CancellationToken ct) => Results.Ok(await service.SaveAsync(null, input, user, ct)));
         group.MapPut("/{id:guid}", async (Guid id, TaskRuleInput input, ClaimsPrincipal user, TaskRuleService service, CancellationToken ct) => Results.Ok(await service.SaveAsync(id, input, user, ct)));
         group.MapPost("/{id:guid}/preview", async (Guid id, ClaimsPrincipal user, TaskRuleService service, CancellationToken ct) => Results.Ok(await service.PreviewAsync(id, user, ct)));
+        group.MapPost("/{id:guid}/delete", async (Guid id, TaskRuleActivation input, ClaimsPrincipal user, TaskRuleService service, CancellationToken ct)
+            => Results.Ok(new { removedReferences = await service.DeleteAsync(id, input.Version, user, ct) }));
         group.MapPost("/{id:guid}/activate", async (Guid id, TaskRuleActivation input, ClaimsPrincipal user, TaskRuleService service, CancellationToken ct) => Results.Ok(await service.SetActiveAsync(id, input, true, user, ct)));
         group.MapPost("/{id:guid}/deactivate", async (Guid id, TaskRuleActivation input, ClaimsPrincipal user, TaskRuleService service, CancellationToken ct) => Results.Ok(await service.SetActiveAsync(id, input, false, user, ct)));
     }

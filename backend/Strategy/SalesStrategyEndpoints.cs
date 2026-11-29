@@ -47,7 +47,9 @@ public static class SalesStrategyEndpoints
         {
             options.Transports = HttpTransportType.LongPolling;
             options.LongPolling.PollTimeout = TimeSpan.FromSeconds(15);
-            options.CloseOnAuthenticationExpiration = true;
+            // LongPolling only: each new poll passes bearer authentication again with a refreshed token.
+            // Do not terminate a healthy renewed session at the initial connection token's expiry.
+            options.CloseOnAuthenticationExpiration = false;
         }).RequireAuthorization("sales-access", TenantPolicy, AiEnabledPolicy);
         var group = app.MapGroup("/api/strategy").RequireAuthorization("sales-access", TenantPolicy);
         group.AddEndpointFilter(async (context, next) =>
@@ -81,12 +83,10 @@ public static class SalesStrategyEndpoints
             if (status.Selection is not { } selection)
                 return Results.Problem("Bitte den Vertriebsassistenten in den Mandanteneinstellungen konfigurieren.", statusCode: 503);
 
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            deadline.CancelAfter(TimeSpan.FromSeconds(selection.Provider == "ollama" ? 120 : 45));
-            try { return Results.Ok(await agent.RespondAsync(selection, input.Question!.Trim(), input.History ?? [], deadline.Token)); }
+            try { return Results.Ok(await agent.RespondAsync(selection, input.Question!.Trim(), input.History ?? [], ct)); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                return Results.Problem("Der Modellaufruf hat das Zeitlimit erreicht.", statusCode: 504);
+                return Results.Problem("Die Verbindung zum Modell wurde abgebrochen.", statusCode: 502);
             }
             catch (Exception error) when (error is System.ClientModel.ClientResultException or HttpRequestException or JsonException)
             {

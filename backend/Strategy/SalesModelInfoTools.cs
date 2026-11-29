@@ -24,7 +24,7 @@ internal sealed partial class SalesOperationsTools
             "tasks" => SalesChatSkills.TaskInstructions,
             _ => throw new McpException("Unbekanntes Thema. Erlaubt: overview, filters, task_cases, distribution, assignments, tasks.")
         };
-        return new { version = "2026-11-28.4", topic, content,
+        return new { version = "2026-11-29.1", topic, content,
             fieldCatalogTool = "sales_rule_options", distributionCatalogTool = "sales_daily_plan_options",
             topics = new[] { "overview", "filters", "task_cases", "distribution", "assignments", "tasks" } };
     }

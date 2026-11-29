@@ -1,5 +1,205 @@
 # Projektkontext
 
+## Aufgabenerstellung: Vorschau direkt am Filtereintrag (29.11.2026, lokal)
+
+Der separate Block „Welche Aufgaben erzeugen die Filter?“ auf der Verteilregelseite
+ist entfernt. Filtereinträge im Editor und in der Übersicht haben ein Menü mit
+„Aufgabenerstellung Preview anzeigen“. Ein Dialog lädt die vorhandene Vorschau-API
+und zeigt Treffer, verfügbare Aufgabenfälle, Sperrgründe und vorhandene CRM-Links.
+Die Vorschau erzeugt keine Aufgaben. Lade- und Fehlerzustand sind sichtbar;
+Schließen oder Mandantenwechsel bricht die Anfrage ab. Syntax und Diff geprüft;
+kein Build, kein Testlauf und kein Deployment.
+
+## Speichern der Verteilregel: versteckte Altfelder (29.11.2026, lokal)
+
+Read-DTO liefert weiterhin SharePercent/MinutesPerTask/Priority. Der Editor hatte
+diese durch Objekt-Spread unbemerkt übernommen und zurückgesendet; historische
+Nullwerte wie Priority=0 lösten die Backendvalidierung für optionale Planungswerte
+aus, obwohl der Benutzer nur gültige Tagesmengen bearbeitete. Entwurf und
+Speicher-Payload projizieren jetzt ausdrücklich nur taskType/dailyTarget sowie
+Name, Branchen und Revision. Alte Planungswerte werden nicht mitgesendet und
+bleiben serverseitig unverändert. Backendvalidierung bleibt für explizite Angaben
+erhalten. Browserfixture liefert problematische Altfelder und lehnt deren
+Rückübertragung ab; bestehender Bearbeiten-/Speichern-Test deckt diesen Fall ab.
+Syntax/Diff geprüft, Test nicht ausgeführt; kein Build, kein Deployment.
+
+## Verteilregeln: Nachladen bei Sitzungswechseln unterbunden (29.11.2026, lokal)
+
+Ladeeffekte hingen an der Identität des user-Objekts und authorizedFetch-Callbacks.
+Sitzungs-/Tokenaktualisierungen konnten dadurch erneut alle Daten laden; loading
+entfernte zudem den Mitarbeiter-/Zeitraumeditor aus dem Komponentenbaum. Jetzt
+stabiler Fetch-Wrapper mit jeweils aktueller Authentifizierungsfunktion sowie
+skalare Benutzer-/Mandantenidentität als Auslöser. Keine gespeicherten Tokens im
+Wrapper. Echte Benutzer-/Mandantenwechsel brechen alte Reads ab und löschen den
+vorigen Entwurf; reine Token-Erneuerung tut dies nicht. Nach einmaligem Laden bleibt
+der Planeditor auch beim expliziten Nachladen und bei dessen Fehlern eingebunden.
+Regression simuliert wiederholt neue Benutzerobjekte/Fetch-Callbacks und prüft
+ausbleibende zusätzliche Requests und erhaltenen Entwurf. Nicht ausgeführt.
+Syntax/Diff geprüft; kein Build und kein Deployment.
+
+## Verteilregeln: fehlende Filterreferenzen (29.11.2026, lokal)
+
+Neue Übersicht „Filterverweise prüfen“ nennt betroffene Verteilregeln sowie aktive
+Mitarbeiter-/Zeitraumzuweisungen mit Filtercode und Fehlergrund. Fehlend/entfernt
+ist von vorhanden, aber nicht verteilbar getrennt; inaktiv allein ist kein Fehler.
+Editoren blenden unbekannte Referenzen nicht mehr still aus. Fehlende Verweise
+können explizit gesammelt bereinigt werden; ungeeignete vorhandene bleiben zur
+manuellen Korrektur erhalten. Leere Profile/Pläne sind zulässig.
+
+Filtereditor bietet „Filter entfernen und Verweise bereinigen“. Admin-Endpunkt
+prüft Version und entfernt unter gemeinsamer Planungssperre alle zugehörigen
+Profil-/Planverweise (auch in gespeicherten historischen Zeitraumplänen), erhöht
+deren Revision und markiert den Filter als deleted-task-filter. Filter-ID und Code
+bleiben als Herkunftsnachweis für bestehende Aufgaben erhalten. Standardseeding
+und Auswahlkatalog dürfen entfernte Standardfilter nicht wiederherstellen.
+Profil-Speicherung verwendet dieselbe Planungssperre; alte Editorstände werden
+über Revision abgewiesen. Alle Abfragen bleiben mandantengebunden.
+
+Regressionen für fehlende/inaktive Referenzen, Mengen-/Branchenerhalt,
+idempotente Bereinigung und leere Profile/Pläne ergänzt, nicht ausgeführt.
+Syntax/Diff geprüft. Keine Live-Bereinigung, kein Build, kein Deployment.
+
+## Filter aus Verteilregel entfernen (29.11.2026, lokal)
+
+Editor ersetzt die horizontal überbreite Tabelle durch responsive Filterzeilen.
+Tagesmenge und „Aus Verteilregel entfernen“ bleiben sichtbar; Beschreibung ist
+aufklappbar. Entfernen ändert den Entwurf und wird erst beim Speichern wirksam.
+Auch der letzte Filter kann entfernt und die leere Verteilregel gespeichert werden;
+die Aufgabenfilter selbst werden nicht gelöscht. Backendvalidierung entsprechend
+angepasst, Regression für persistierte Entfernung aller Einträge ergänzt.
+Bestehende Mitarbeiter-/Zeitraumziele sind weiterhin separate gespeicherte Pläne.
+Syntax/Diff geprüft; kein Build, keine Testausführung und kein Deployment.
+
+## Bezeichnung Nichtbestandskunden (29.11.2026)
+
+Verbindlicher Anzeigename ist „Nichtbestandskunden“, nicht „Alle anderen“.
+15 gespeicherte Migrationsnamen im aktuellen Mandanten direkt umbenannt und
+nachgeprüft: keine alte Bezeichnung mehr in den Filternamen. Oberfläche und
+Seeding lokal entsprechend angepasst. Kein Deployment.
+
+## Migrierte Filter eindeutig benannt (29.11.2026)
+
+Auf Benutzerauftrag 35 automatisch migrierte Filter im Mandanten
+5ec8374a-29f5-40c9-973b-6dc02aa4bba6 direkt umbenannt: Tätigkeit · Bestandskunden/
+Alle anderen · Datenquelle. Mitarbeiter-/Terminprüfungen nennen stattdessen ihre
+konkrete Quelle. Beispiel: „Kontakt aufnehmen · Bestandskunden · Leads“.
+Nur unveränderte Migrationsnamen mit passendem UpdatedBy wurden angepasst;
+Version erhöht und Audit-Autor system:task-filter-names gesetzt. Filterbedingungen,
+Codes, Aufgaben und Zuordnungen unverändert. Nachkontrolle: keine doppelten Namen
+unter task-rule-v1. Kein Deployment. Lokales Seeding/Bestandskorrektur entsprechend
+angepasst, damit neue Mandanten ebenfalls eindeutige Namen erhalten.
+
+## Verbindliche Klarstellung: genau zwei Filterarten (29.11.2026)
+
+Die spätere Benutzerklarstellung korrigiert die zwischenzeitliche Entfernung der
+Listenunterteilung: Es gibt genau „Bestandskunden“ und „Alle anderen“. Keine dritte
+Art „Ohne Kundenbezug“. Oberfläche zeigt diese zwei Ansichten, Zahlen ausdrücklich
+als „N Filter“. Beim Anlegen wird die gewählte Art vorbelegt; Editor hat dieselben
+zwei Optionen. Die fachliche Grenze bleibt gewonnener Deal am Kunden ja/nein.
+Dies ersetzt widersprüchliche frühere UI-Entscheidungen weiter unten in der Datei.
+Lokal geändert, Syntax/Diff geprüft, kein Build und kein Deployment.
+
+## Keine zusätzliche Filterkategorisierung (29.11.2026, lokal)
+
+Alle Aufgabenfilter stehen gemeinsam in der Liste; die drei Bereichsbuttons und
+ihre Listenunterteilung entfallen. Im Editor gibt es ausschließlich die fachliche
+Kundenbedingung „Bestandskunden“ oder „Nichtbestandskunden“ (gewonnener Deal ja/nein).
+API und KI-Katalog bieten nur customer/acquisition. Frühere internal-Definitionen
+werden beim Lesen kompatibel als acquisition behandelt; beim Speichern wird der
+neue Wert persistiert. Quellengebundene Zuständigkeit für Mitarbeiterprüfungen
+wird anhand der Quelle erkannt, nicht anhand einer dritten Filterkategorie.
+Kein Deployment oder Build; Syntax/Diff geprüft.
+
+## Treffer-Vorschau direkt in der Filterliste (29.11.2026, lokal)
+
+Jede gespeicherte Definition hat eine Aktion „Treffer-Vorschau“, ohne Öffnen oder
+Ändern des Editors. Nutzt den bestehenden tenant-/admin-geschützten Preview-Endpunkt.
+Zeigt Anzahl passender Datensätze, verfügbare neue Aufgabenfälle und Differenz als
+vorhanden/gesperrt. Bis zu 20 Beispiele mit passenden Gruppen, Erzeugungsstatus und
+CRM-Datensatzlink. Inaktive Definitionen werden ausdrücklich als hypothetische
+Vorschau markiert. Abbruch/Stale-Response-Schutz bei Mandantenwechsel und Auswahl.
+Die Vorschau erzeugt keine Aufgaben. Überlappende Filter und spätere Änderungen
+können die tatsächliche Erzeugungszahl verändern; diese Grenze bleibt sichtbar.
+Syntax/Diff geprüft; kein Build, keine Testausführung, kein Deployment.
+
+## CRM-Aufgaben blockierten Erzeugung und Verteilung (29.11.2026)
+
+Live-Diagnose nach 01:30 MEZ: 222 offene regelbasierte Aufgaben (211 Cold-Call,
+9 Reaktivierung, eine MIG-R-07, eine MIG-R-11), davon nur die interne Aufgabe
+zugewiesen. Alle 221 unzugewiesenen Aufgaben hatten eine CRM-Zuweisung am selben
+Ziel/Tag. 3.329 importierte CRM-Aufgaben, davon 3.114 offen. Der letzte Filterlauf
+wertete 1.352 Treffer aus, erzeugte aber null zusätzliche Aufgaben.
+Ursache: generische offene-Ziel-Sperre der Graph-Erzeugung sowie Zielreservierungen
+und Tagesreservierungen der Verteilung berücksichtigten auch regelbezugslose
+CRM-Aufgaben. Lokal korrigiert: Origin=crm beziehungsweise RuleScope=crm von diesen
+pauschalen Sperren ausschließen. Eigene Filteraufgaben und Aufgabenfallschlüssel
+bleiben gegen doppelte Erzeugung geschützt. Explizite Filterbedingungen bleiben
+unverändert. Regression ergänzt, noch nicht ausgeführt; kein Build/Deployment.
+
+## Meine Aufgaben: nutzbare CRM-Aufgabenkarten (29.11.2026, lokal)
+
+Die breite Tabelle wurde durch responsive Karten mit sichtbaren CRM-Aktionen
+ersetzt. Aufgabe und verknüpfter Datensatz haben separate Links, sofern das CRM
+gültige HTTPS-URLs geliefert hat. Fehlende Links werden benannt, nicht erfunden.
+Mine-DTO ergänzt Ziel-/Kundenname für Kunde, Lead, Deal und Vertrag, Kontakttelefon
+und E-Mail bei Leads, CRM-Verantwortlichen, Fälligkeit, Beschreibung und Status.
+Suche über Titel/Bezug/Kontakt/Verantwortlichen sowie 25 Karten je Seite.
+Die fehlerhafte UTF-8-Kodierung im Beschreibungstext der CRM-Navigation korrigiert.
+Syntax und Diff geprüft; kein Build, keine ausgeführten Tests, kein Deployment.
+
+## Arbeitsliste: Filterherkunft und Navigation (29.11.2026, lokal)
+
+„CRM-Aufgaben ohne Regelbezug“ ist ein gültiger Dashboard-Bereich und oberer
+Navigationseintrag. Vorher fiel dessen URL-Auswahl auf „Alle“ zurück. Links stehen
+aktive gespeicherte Aufgabenfilter und Filter mit sichtbaren Aufgaben, mit Anzahl.
+`section=rule:<Code>` erhält die Auswahl beim Neuladen sowie Zurück/Vorwärts.
+Alte feste Themen begrenzen die Filterliste nicht mehr. Aufgaben nennen ihren
+erzeugenden Filter als anklickbaren Namen und dessen gespeicherte Erzeugungsversion.
+CRM-Aufgaben ohne Herkunft werden ausdrücklich als solche bezeichnet.
+Syntax/Diff geprüft; kein Build, keine Testausführung und kein Deployment.
+
+## Lokaler Aufgabenreset und CRM-Herkunft (29.11.2026, noch nicht ausgerollt)
+
+Benutzerentscheidung: ausschließlich Aufgaben in SalesPlattform löschen; CRM-Aufgaben
+behalten und neu übernehmen. Keine CRM-Löschung. Der mandantenbezogene Operatorlauf
+`deploy/reset-local-tasks.sql` ist vorbereitet, aber NICHT ausgeführt. Erst nach
+Deployment des neuen Backends, mit angehaltenen Schreibern und Datenbanksicherung
+anwenden; sonst kann der alte Generator sofort wieder Altaufgaben erzeugen.
+
+Neu erzeugte Aufgaben speichern Origin=rule, Filter-ID/-Code und Erzeugungsversion.
+Bekannte CRM-Rückimporte behalten diese Herkunft. Unbekannte CRM-Aufgaben erhalten
+Origin=crm ohne Filterbezug. Sie werden aus vorhandenen importierten Aktivitäten
+projiziert, auch wenn das CRM seit dem Reset keine Änderung gemeldet hat. Eigene
+Navigation: „Aufgaben ohne Regelbezug (aus CRM)“. Explizite Zuweisung ausschließlich
+über eindeutiges CRM-Aufgabenbesitzer-Mapping; kein Mengenprofil, kein Kundenbesitzer-
+Fallback. Fehlende/mehrdeutige Mappings bleiben unzugewiesen. CRM-Importaufgaben
+werden nicht erneut als neue CRM-Aufgaben exportiert. Nach dem bewussten Reset
+ist der bisherige lokale Filterbezug gelöscht; erhaltene CRM-Aufgaben erscheinen
+folglich ohne Regelbezug.
+
+Lokale Codeänderungen; kein Deployment, kein Build und keine Testausführung.
+Regressionen für wiederholten Import, Mappingentzug/-konflikt, Erledigung und
+Erhalt bekannter Herkunft ergänzt, noch nicht ausgeführt.
+
+## 29.11.2026 – Lange Chat-Aufträge (lokal, nicht deployed)
+
+Auf Benutzerauftrag kein pauschales Gesamtzeitlimit für Chat-Aufträge: Hub/API
+verwenden nur noch den Abbruchtoken, der Modellclient kein SDK-Netzwerkzeitlimit.
+SignalR bleibt ausschließlich LongPolling: neue HTTP-Polls werden authentifiziert,
+mit erneuerten Tokens; kein Verbindungsabbruch am Ablauf des ursprünglichen Tokens.
+Die zuvor verlangten 240 Sekunden Mindestlaufzeit sind deshalb in Sales entfernt.
+Gateway-Manifest: 3600 Sekunden Inaktivität zwischen Modell-Antwortdaten statt 125;
+kein Gesamtzeitlimit. Gateway separat ausrollen, App-Publish genügt dafür nicht.
+Verbindungsfehler, Logout, manuelles Abbrechen und die bestehende Werkzeugrunden-
+Begrenzung bleiben möglich. Kein dauerhafter Hintergrundjob über Verbindungsverlust.
+
+sales_rule_options liefert nun auch Filteranleitung und Aufgabenfall-Empfehlungen;
+dadurch entfallen separate Info-Modellrunden. Nach Fehlern bleiben Benutzerauftrag
+und Fehlermeldung sichtbar, bereits gespeicherte Karten werden nachgeladen.
+Spinner, Arbeitsschritt und verstrichene Zeit stehen dauerhaft unter dem Chatkopf.
+Kein Build, keine ausgeführten Regressionstests und kein Deployment auf Benutzerwunsch.
+Die folgenden Rolloutnachweise beschreiben den vorherigen Stand.
+
 ## Sitzung und unbestätigte Chat-Entwürfe (28.11.2026)
 
 React-Paket 0.1.74 erneuert die OIDC-Sitzung auch bei sichtbar geöffnetem Tab

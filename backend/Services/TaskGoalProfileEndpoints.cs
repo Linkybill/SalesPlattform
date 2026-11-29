@@ -18,6 +18,10 @@ public static class TaskGoalProfileEndpoints
             { return Results.Conflict(new { message = "Das Profil wurde inzwischen geändert. Bitte abbrechen, die Übersicht neu laden und das Profil erneut öffnen." }); }
         });
         group.MapGet("/types", () => Results.Ok(TaskGoalProfileService.Types));
+        group.MapGet("/reference-issues", async (ClaimsPrincipal user, TaskGoalProfileService service, CancellationToken ct)
+            => Results.Ok(await service.ReferencesAsync(user, ct)));
+        group.MapPost("/remove-missing-references", async (ClaimsPrincipal user, TaskGoalProfileService service, CancellationToken ct)
+            => Results.Ok(new { removed = await service.RemoveMissingReferencesAsync(user, ct) }));
         group.MapGet("/rules", async (TaskGoalProfileService service, CancellationToken ct) => Results.Ok(await service.RulesAsync(ct)));
         group.MapGet("/industries", async (TaskGoalProfileService service, CancellationToken ct) => Results.Ok(await service.IndustriesAsync(ct)));
         group.MapGet("/", async (TaskGoalProfileService service, CancellationToken ct) => Results.Ok(await service.ListAsync(ct)));

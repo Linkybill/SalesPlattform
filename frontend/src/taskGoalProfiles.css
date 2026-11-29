@@ -1,4 +1,28 @@
 .goal-editor-table input:not([type=checkbox]) { max-width: 8rem; }
+.goal-filter-heading, .goal-summary-filters > li { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.goal-summary-filters { padding: 0; list-style: none; }
+.goal-summary-filters > li { margin-bottom: 10px; }
+.goal-filter-menu { flex: 0 0 auto; max-width: 100%; }
+.goal-filter-menu summary { cursor: pointer; padding: 4px 12px; border: 1px solid var(--ip-border, #8094ad); border-radius: 6px; list-style: none; font-size: 20px; }
+.goal-filter-menu summary::-webkit-details-marker { display: none; }
+.goal-filter-menu button { display: block; padding: 10px; max-width: 200px; white-space: normal; font: inherit; cursor: pointer; color: inherit; background: var(--ip-surface); border: 1px solid var(--ip-border, #8094ad); }
+.goal-preview-dialog { box-sizing: border-box; width: min(850px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 24px; border: 1px solid var(--ip-border, #8094ad); border-radius: 12px; color: var(--ip-text); background: var(--ip-surface); }
+.goal-preview-dialog::backdrop { background: rgb(0 0 0 / 50%); }
+.goal-preview-examples { list-style: none; padding: 0; }
+.goal-preview-examples li { padding: 12px 0; border-bottom: 1px solid var(--ip-border, #8094ad); overflow-wrap: anywhere; }
+.goal-filter-list { display: grid; gap: 12px; min-width: 0; }
+.goal-filter-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, 140px) auto; align-items: start; gap: 16px; padding: 16px; border: 1px solid var(--ip-border, #8094ad); border-radius: 8px; min-width: 0; }
+.goal-filter-description { min-width: 0; overflow-wrap: anywhere; }
+.goal-filter-description strong { font-size: 16px; text-transform: none; letter-spacing: normal; }
+.goal-filter-description details { margin-top: 8px; }
+.goal-filter-description p { white-space: normal; }
+.goal-filter-quantity { min-width: 0; font-size: 13px; }
+.goal-profiles-page #distribution-filter { min-width: 0; max-width: 100%; width: 100%; padding: 10px; font: inherit; color: inherit; background: var(--ip-surface); }
+@media (max-width: 850px) {
+  .goal-filter-row { grid-template-columns: minmax(0, 1fr); }
+  .goal-filter-quantity input { max-width: 140px; }
+  .goal-filter-row > button { justify-self: start; white-space: normal; }
+}
 .goal-profiles-page h1 { font-size: clamp(1.8rem, 3vw, 2.6rem); }
 .goal-industry-selector { padding: .75rem; border: 1px solid var(--ip-border, #8094ad); border-radius: .4rem; }
 .goal-industry-selector summary { cursor: pointer; }

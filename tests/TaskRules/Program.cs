@@ -307,6 +307,8 @@ Check(SalesTaskPlanningService.BuildMyRuleNavigation([DisplayTask("A")],
     new HashSet<string> { "B" }).Select(r => r.Code).ToHashSet().SetEquals(["A", "B"]), "Navigation shows effective assigned rules and historical tasks, excluding unrelated active rules.");
 Check(SalesTaskPlanningService.BuildMyRuleNavigation([DisplayTask("deleted")], []).Single().Count == 1, "Tasks remain accessible when a rule definition is absent.");
 await OwnershipChecks.Run(db, pipeline.Id, stage.Id, Check);
+await using (var referenceDb = Open(Guid.NewGuid())) await ReferenceChecks.Run(referenceDb, Check);
+await using (var importDb = Open(Guid.NewGuid())) await CrmImportChecks.Run(importDb, Check);
 await using (var combinedDb = Open(Guid.NewGuid())) await CombinedRuleChecks.Run(combinedDb, Check);
 await using (var generationDb = Open(Guid.NewGuid())) await GenerationChecks.Run(generationDb, Check);
 await using (var other = Open(otherTenant))

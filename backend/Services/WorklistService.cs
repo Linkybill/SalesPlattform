@@ -74,25 +74,8 @@ public sealed class WorklistService(
                 ? await BuildFullEvaluationScopeAsync(changes, cancellationToken)
                 : await BuildEvaluationScopeAsync(changes, cancellationToken);
             await ReplaceDeletedCrmTaskOccurrencesAsync(changes, actor, cancellationToken);
-            if (scope.IsEmpty && !scope.IsFullEvaluation)
-            {
-                await evaluationProgress.ReportAsync(
-                    0,
-                    0,
-                    "Regelbewertung abgeschlossen; für die Änderungen waren keine Regeln betroffen.",
-                    details: new
-                    {
-                        phase = "rule-evaluation",
-                        mode,
-                        fullEvaluation = false,
-                        changedRecords = changes.Count,
-                        evaluated = 0,
-                        remaining = 0
-                    },
-                    force: true,
-                    cancellationToken);
-                return new WorklistEvaluationResult(0, 0, 0, false);
-            }
+            // New filters can depend on every registered source, not only legacy R-code triggers.
+
 
             return await RefreshCoreAsync(
                 tenantId,
@@ -326,8 +309,11 @@ public sealed class WorklistService(
             .ToArrayAsync(cancellationToken);
         foreach (var item in items)
         {
-            if (!IsActiveStatus(item.Status))
+            if (!IsActiveStatus(item.Status)) continue;
+            if (item.Origin == "crm") {
+                item.Status = WorkItemStatuses.Closed; item.ClosureReason = "crm-task-deleted"; item.UpdatedAt = now;
                 continue;
+            }
 
             var availableFrom = item.AvailableFrom ?? item.SnoozedUntil;
             var successorId = Guid.NewGuid();
@@ -344,6 +330,7 @@ public sealed class WorklistService(
             {
                 Id = successorId,
                 TenantId = item.TenantId,
+                Origin = item.Origin, SourceRuleDefinitionId = item.SourceRuleDefinitionId, SourceRuleVersion = item.SourceRuleVersion,
                 WorkItemType = item.WorkItemType,
                 Status = availableFrom > now ? WorkItemStatuses.Scheduled : WorkItemStatuses.Open,
                 Title = item.Title,
@@ -393,926 +380,51 @@ public sealed class WorklistService(
     }
 
     private async Task<WorklistEvaluationResult> RefreshCoreAsync(
-        Guid tenantId,
-        ActorInfo actor,
-        EvaluationScope? scope,
-        string triggerType,
-        RuleEvaluationProgress evaluationProgress,
-        CancellationToken cancellationToken)
+        Guid tenantId, ActorInfo actor, EvaluationScope? scope, string triggerType,
+        RuleEvaluationProgress evaluationProgress, CancellationToken cancellationToken)
     {
+        // The same tenant lock as preview/default migration and scheduled task generation.
+        await using var transaction = await SalesTaskPlanningService.LockAsync(db, cancellationToken);
         var now = DateTimeOffset.UtcNow;
-        var ruleConfiguration = await applicationSettings.GetRuleConfigurationAsync(
-            tenantId,
-            actor.Subject,
-            cancellationToken);
-        var ruleDefinitions = await EnsureRuleDefinitionsAsync(tenantId, actor, now, cancellationToken);
-        var managementRecipients = await notificationOutbox.GetManagementRecipientsAsync(
-            tenantId,
-            actor.Subject,
-            cancellationToken);
-        var knownNotificationKeys = await db.SalesNotifications
-            .AsNoTracking()
-            .Select(notification => notification.NotificationKey)
-            .ToHashSetAsync(cancellationToken);
-        var candidates = (await FindCandidatesAsync(now, scope, ruleConfiguration, cancellationToken)).ToArray();
-        var existing = await db.SalesWorkItems
-            .Include(item => item.Relations)
-            .Where(item => item.SourceRuleCode != null && RuleCodes.Contains(item.SourceRuleCode))
-            .ToArrayAsync(cancellationToken);
-        if (scope is not null && !scope.IsFullEvaluation)
-            existing = existing.Where(scope.Matches).ToArray();
-        var activeExisting = existing
-            .Where(item => item.Status is WorkItemStatuses.Open
-                or WorkItemStatuses.Scheduled
-                or WorkItemStatuses.Snoozed)
-            .ToArray();
-
-        await evaluationProgress.ReportAsync(
-            0,
-            candidates.Length + activeExisting.Length,
-            candidates.Length == 0 && activeExisting.Length == 0
-                ? "Regelbewertung gestartet; es gibt keine zu prüfenden Vorgänge."
-                : $"Regelbewertung gestartet: {candidates.Length:N0} Regeltreffer und {activeExisting.Length:N0} bestehende Vorgänge werden geprüft.",
-            details: new
-            {
-                phase = "rule-evaluation",
-                mode = triggerType,
-                fullEvaluation = scope is null || scope.IsFullEvaluation,
-                candidates = candidates.Length,
-                existing = activeExisting.Length,
-                evaluated = 0,
-                remaining = candidates.Length + activeExisting.Length
-            },
-            force: true,
-            cancellationToken);
-
-        var ruleRun = new SalesRuleRun
-        {
-            Id = Guid.NewGuid(),
-            TenantId = tenantId,
-            TriggerType = triggerType,
-            Status = RuleRunStatuses.Running,
-            StartedAt = now,
-            RuleSetVersion = 1
-        };
-        db.SalesRuleRuns.Add(ruleRun);
-
-        var createdCount = 0;
-        var resolvedCount = 0;
-        var candidateIds = new HashSet<Guid>();
-        // The database identifies an evaluation by rule and target within a
-        // rule run. Multiple rules may therefore match the same CRM entity,
-        // while an accidental duplicate candidate for one rule is suppressed.
-        var evaluationKeys = new HashSet<(string RuleCode, string TargetType, Guid TargetId)>();
-        var ownersById = await db.SalesOwners
-            .AsNoTracking()
-            .ToDictionaryAsync(owner => owner.Id, cancellationToken);
-        for (var candidateIndex = 0; candidateIndex < candidates.Length; candidateIndex++)
-        {
-            var candidate = candidates[candidateIndex];
-            var stableId = candidate.Id(tenantId);
-            var chainId = existing
-                .FirstOrDefault(existingItem => existingItem.Id == stableId)
-                ?.WorkItemChainId ?? stableId;
-            var item = existing
-                .Where(existingItem => existingItem.WorkItemChainId == chainId
-                    && IsActiveStatus(existingItem.Status))
-                .OrderByDescending(existingItem => existingItem.CreatedAt)
-                .FirstOrDefault();
-            if (item is null)
-            {
-                var id = existing.Any(existingItem => existingItem.Id == stableId)
-                    ? Guid.NewGuid()
-                    : stableId;
-                item = new SalesWorkItem
-                {
-                    Id = id,
-                    TenantId = tenantId,
-                    WorkItemType = candidate.WorkItemType,
-                    Status = WorkItemStatuses.Open,
-                    Title = candidate.Title,
-                    Reason = candidate.Reason,
-                    OwnerId = candidate.OwnerId,
-                    DueAt = candidate.DueAt,
-                    AvailableFrom = null,
-                    PriorityScore = CalculatePriority(candidate),
-                    PriorityCalculatedAt = now,
-                    SourceRuleCode = candidate.RuleCode,
-                    SourceRuleRunId = ruleRun.Id,
-                    RequiresApproval = candidate.RequiresApproval,
-                    WorkItemChainId = chainId,
-                    CreatedAt = now,
-                    UpdatedAt = now
-                };
-                item.Relations.Add(new SalesWorkItemRelation
-                {
-                    Id = Guid.NewGuid(),
-                    TenantId = tenantId,
-                    WorkItemId = id,
-                    TargetType = candidate.TargetType,
-                    TargetId = candidate.TargetId,
-                    RelationRole = "primary"
-                });
-                db.SalesWorkItems.Add(item);
-                existing = [.. existing, item];
-                createdCount++;
-            }
-            else if (IsActiveStatus(item.Status))
-            {
-                var previousStatus = item.Status;
-                var previousWorkItemType = item.WorkItemType;
-                var previousTitle = item.Title;
-                var previousReason = item.Reason;
-                var previousOwnerId = item.OwnerId;
-                var previousDueAt = item.DueAt;
-                var previousAvailableFrom = item.AvailableFrom;
-                var previousSnoozedUntil = item.SnoozedUntil;
-                var previousRequiresApproval = item.RequiresApproval;
-                var keepScheduled = item.Status == WorkItemStatuses.Scheduled
-                    && item.AvailableFrom.HasValue
-                    && item.AvailableFrom > now;
-                var keepLegacySnooze = item.Status == WorkItemStatuses.Snoozed
-                    && (item.AvailableFrom ?? item.SnoozedUntil) > now;
-                if (!keepScheduled && !keepLegacySnooze)
-                {
-                    item.Status = WorkItemStatuses.Open;
-                    item.AvailableFrom ??= item.SnoozedUntil;
-                    item.SnoozedUntil = null;
-                }
-
-                item.WorkItemType = candidate.WorkItemType;
-                item.Title = candidate.Title;
-                item.Reason = candidate.Reason;
-                item.OwnerId = candidate.OwnerId;
-                if (item.PreviousWorkItemId is null && item.AvailableFrom is null)
-                    item.DueAt = candidate.DueAt;
-                item.PriorityScore = CalculatePriority(candidate);
-                item.PriorityCalculatedAt = now;
-                item.SourceRuleRunId = ruleRun.Id;
-                item.RequiresApproval = candidate.RequiresApproval;
-
-                // Internal priority and rule-run bookkeeping do not change the work item's content.
-                if (previousStatus != item.Status
-                    || !string.Equals(previousWorkItemType, item.WorkItemType, StringComparison.Ordinal)
-                    || !string.Equals(previousTitle, item.Title, StringComparison.Ordinal)
-                    || !string.Equals(previousReason, item.Reason, StringComparison.Ordinal)
-                    || previousOwnerId != item.OwnerId
-                    || previousDueAt != item.DueAt
-                    || previousAvailableFrom != item.AvailableFrom
-                    || previousSnoozedUntil != item.SnoozedUntil
-                    || previousRequiresApproval != item.RequiresApproval)
-                {
-                    item.UpdatedAt = now;
-                }
-
-                if (!item.Relations.Any(relation => relation.TargetType == candidate.TargetType
-                    && relation.TargetId == candidate.TargetId))
-                {
-                    item.Relations.Add(new SalesWorkItemRelation
-                    {
-                        Id = Guid.NewGuid(),
-                        TenantId = tenantId,
-                        WorkItemId = item.Id,
-                        TargetType = candidate.TargetType,
-                        TargetId = candidate.TargetId,
-                        RelationRole = "primary"
-                    });
-                }
-            }
-
-            candidateIds.Add(item.Id);
-
-            notificationOutbox.EnqueueRuleNotification(
-                db,
-                item,
-                new WorkItemNotification(
-                    candidate.RuleCode,
-                    candidate.TargetType,
-                    candidate.TargetId,
-                    candidate.RequiresApproval),
-                candidate.OwnerId is { } ownerId && ownersById.TryGetValue(ownerId, out var owner)
-                    ? owner
-                    : null,
-                managementRecipients,
-                knownNotificationKeys,
-                now);
-
-            // Persist one evaluation for each rule/target combination. This
-            // keeps the rule navigation and its counts complete when several
-            // rules match the same CRM entity in one run.
-            if (evaluationKeys.Add((candidate.RuleCode, candidate.TargetType, candidate.TargetId)))
-            {
-                db.SalesRuleEvaluations.Add(new SalesRuleEvaluation
-                {
-                    Id = Guid.NewGuid(),
-                    TenantId = tenantId,
-                    RuleRunId = ruleRun.Id,
-                    RuleDefinitionId = ruleDefinitions[candidate.RuleCode].Id,
-                    TargetType = candidate.TargetType,
-                    TargetId = candidate.TargetId,
-                    Outcome = "matched",
-                    WorkItemId = item.Id,
-                    ExplanationJson = JsonSerializer.Serialize(new
-                    {
-                        candidate.WorkItemType,
-                        candidate.DueAt,
-                        candidate.Value,
-                        candidate.Reason
-                    }),
-                    EvaluatedAt = now
-                });
-            }
-
-            await evaluationProgress.ReportAsync(
-                candidateIndex + 1,
-                candidates.Length + activeExisting.Length,
-                $"Regel {candidate.RuleCode} wird geprüft; {Math.Max(0, candidates.Length + activeExisting.Length - candidateIndex - 1):N0} Vorgänge verbleiben.",
-                details: new
-                {
-                    phase = "rule-evaluation",
-                    mode = triggerType,
-                    ruleCode = candidate.RuleCode,
-                    targetType = candidate.TargetType,
-                    targetId = candidate.TargetId,
-                    evaluated = candidateIndex + 1,
-                    total = candidates.Length + activeExisting.Length,
-                    remaining = Math.Max(0, candidates.Length + activeExisting.Length - candidateIndex - 1)
-                },
-                force: candidateIndex == 0 || candidateIndex == candidates.Length - 1,
-                cancellationToken);
-        }
-
-        for (var existingIndex = 0; existingIndex < activeExisting.Length; existingIndex++)
-        {
-            var item = activeExisting[existingIndex];
-            var remainsMatched = candidateIds.Contains(item.Id);
-            if (!remainsMatched)
-            {
-
-            item.Status = WorkItemStatuses.Resolved;
-            item.CompletedAt = null;
-            item.CompletedBy = null;
-            var targetDeleted = scope?.IsDeletedTarget(item) == true;
-            item.ClosureReason = targetDeleted
-                ? "target-deleted-in-crm"
-                : "rule-no-longer-matches";
-            item.AvailableFrom = null;
-            item.SnoozedUntil = null;
-            item.UpdatedAt = now;
-            AddEvent(
-                item,
-                "resolved",
-                new
-                {
-                    reason = item.ClosureReason,
-                    targetDeleted
-                },
-                actor.Subject,
-                now);
-            resolvedCount++;
-            }
-
-            await evaluationProgress.ReportAsync(
-                candidates.Length + existingIndex + 1,
-                candidates.Length + activeExisting.Length,
-                $"Bestehende Vorgänge werden abgeglichen; {Math.Max(0, activeExisting.Length - existingIndex - 1):N0} Vorgänge verbleiben.",
-                details: new
-                {
-                    phase = "rule-evaluation",
-                    mode = triggerType,
-                    action = remainsMatched ? "keep-matching" : "resolve-non-matching",
-                    evaluated = candidates.Length + existingIndex + 1,
-                    total = candidates.Length + activeExisting.Length,
-                    remaining = Math.Max(0, activeExisting.Length - existingIndex - 1),
-                    resolved = resolvedCount
-                },
-                force: existingIndex == activeExisting.Length - 1,
-                cancellationToken);
-        }
-
-        await evaluationProgress.ReportAsync(
-            candidates.Length + activeExisting.Length,
-            candidates.Length + activeExisting.Length,
-            "Regelergebnisse werden gespeichert; die Arbeitsliste wird aktualisiert.",
-            details: new
-            {
-                phase = "rule-evaluation",
-                mode = triggerType,
-                action = "persist",
-                evaluated = candidates.Length + activeExisting.Length,
-                total = candidates.Length + activeExisting.Length,
-                remaining = 0
-            },
-            force: true,
-            cancellationToken);
-
-        ruleRun.Status = RuleRunStatuses.Succeeded;
-        ruleRun.FinishedAt = DateTimeOffset.UtcNow;
-        ruleRun.EvaluatedCount = candidates.Length;
-        ruleRun.CreatedCount = createdCount;
-        await db.SaveChangesAsync(cancellationToken);
-        await evaluationProgress.ReportAsync(
-            candidates.Length + activeExisting.Length,
-            candidates.Length + activeExisting.Length,
-            $"Regelbewertung abgeschlossen: {candidates.Length:N0} Treffer, {createdCount:N0} neue Vorgänge, {resolvedCount:N0} Vorgänge aufgelöst.",
-            details: new
-            {
-                phase = "rule-evaluation",
-                mode = triggerType,
-                fullEvaluation = scope is null || scope.IsFullEvaluation,
-                evaluated = candidates.Length + activeExisting.Length,
-                total = candidates.Length + activeExisting.Length,
-                remaining = 0,
-                matched = candidates.Length,
-                created = createdCount,
-                resolved = resolvedCount
-            },
-            force: true,
-            cancellationToken);
-        return new WorklistEvaluationResult(
-            candidates.Length,
-            createdCount,
-            resolvedCount,
-            scope is null || scope.IsFullEvaluation);
+        var configuration = await applicationSettings.GetRuleConfigurationAsync(tenantId, actor.Subject, cancellationToken);
+        await TaskRuleDefaults.EnsureAsync(db, cancellationToken);
+        await TaskRuleLegacyMigration.EnsureAsync(db, configuration, now, cancellationToken);
+        await CrmImportedTaskService.ReconcileAsync(db, await ownerMappings.RoutingAsync(db.CurrentTenantId, cancellationToken), now, cancellationToken);
+        var created = await TaskRuleEngine.MaterializeAsync(db, now, cancellationToken);
+        await EnqueueConfiguredNotificationsAsync(actor, now, cancellationToken);
+        await CustomerOwnershipService.RequestAsync(db, cancellationToken);
+        await evaluationProgress.ReportAsync(created, created,
+            $"Gespeicherte Aufgabenfilter ausgewertet: {created} neue Aufgaben.",
+            details: new { phase = "rule-evaluation", triggerType, created }, force: true, cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        return new WorklistEvaluationResult(created, created, 0, true);
     }
 
-    private async Task<Dictionary<string, SalesRuleDefinition>> EnsureRuleDefinitionsAsync(
-        Guid tenantId,
-        ActorInfo actor,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
+    private async Task EnqueueConfiguredNotificationsAsync(ActorInfo actor, DateTimeOffset now, CancellationToken ct)
     {
-        var definitions = await db.SalesRuleDefinitions
-            .Where(rule => rule.Version == 1 && RuleCodes.Contains(rule.Code))
-            .ToDictionaryAsync(rule => rule.Code, cancellationToken);
-
-        foreach (var definition in DefaultRules)
-        {
-            if (definitions.ContainsKey(definition.Code))
-                continue;
-
-            var entity = new SalesRuleDefinition
-            {
-                Id = Guid.NewGuid(),
-                TenantId = tenantId,
-                Code = definition.Code,
-                Name = definition.Name,
-                Description = definition.Description,
-                IsEnabled = true,
-                AutomationMode = "worklist",
-                Version = 1,
-                ParametersJson = JsonSerializer.Serialize(definition.Parameters),
-                UpdatedBy = actor.Subject,
-                UpdatedAt = now
-            };
-            db.SalesRuleDefinitions.Add(entity);
-            definitions.Add(entity.Code, entity);
-        }
-
-        return definitions;
-    }
-
-    private async Task<IReadOnlyCollection<WorklistCandidate>> FindCandidatesAsync(
-        DateTimeOffset now,
-        EvaluationScope? scope,
-        SalesRuleConfiguration ruleConfiguration,
-        CancellationToken cancellationToken)
-    {
-        IQueryable<SalesCustomer> customersQuery = db.SalesCustomers.AsNoTracking();
-        IQueryable<SalesLead> leadsQuery = db.SalesLeads.AsNoTracking();
-        IQueryable<SalesDeal> dealsQuery = db.SalesDeals.AsNoTracking().Include(deal => deal.PipelineStage);
-        IQueryable<SalesContract> contractsQuery = db.SalesContracts.AsNoTracking();
-        IQueryable<SalesDeal> paceDealsQuery = db.SalesDeals.AsNoTracking();
-        IQueryable<SalesProduct> productsQuery = db.SalesProducts.AsNoTracking().Include(product => product.Category);
-        IQueryable<SalesAppointment> appointmentsQuery = db.SalesAppointments.AsNoTracking().Include(appointment => appointment.Relations);
-        IQueryable<SalesServiceCase> serviceCasesQuery = db.SalesServiceCases.AsNoTracking();
-        IQueryable<SalesOffer> offersQuery = db.SalesOffers.AsNoTracking();
-        IQueryable<SalesOrder> ordersQuery = db.SalesOrders.AsNoTracking();
-        IQueryable<SalesInvoice> invoicesQuery = db.SalesInvoices.AsNoTracking();
-        IQueryable<SalesOwnerChangeRequest> ownerChangesQuery = db.SalesOwnerChangeRequests.AsNoTracking();
-        IQueryable<SalesOwner> ownersQuery = db.SalesOwners.AsNoTracking();
-        IQueryable<SalesTarget> targetsQuery = db.SalesTargets.AsNoTracking();
-        if (scope is not null && !scope.IsFullEvaluation)
-        {
-            var customerIds = scope.Ids(CrmEntityTypes.Customer);
-            customersQuery = scope.AllCustomersForCrossSell
-                ? customersQuery
-                : customersQuery.Where(customer => customerIds.Contains(customer.Id));
-
-            var leadIds = scope.Ids(CrmEntityTypes.Lead);
-            leadsQuery = leadsQuery.Where(lead => leadIds.Contains(lead.Id));
-
-            var dealIds = scope.Ids(CrmEntityTypes.Deal);
-            dealsQuery = dealsQuery.Where(deal => dealIds.Contains(deal.Id));
-
-            var contractIds = scope.Ids(CrmEntityTypes.Contract);
-            contractsQuery = contractsQuery.Where(contract => contractIds.Contains(contract.Id));
-
-            if (!scope.AllowsRule("R-10"))
-                productsQuery = productsQuery.Where(_ => false);
-
-            var appointmentIds = scope.Ids(CrmEntityTypes.Appointment);
-            appointmentsQuery = appointmentsQuery.Where(appointment => appointmentIds.Contains(appointment.Id));
-
-            var serviceCaseIds = scope.Ids(CrmEntityTypes.ServiceCase);
-            serviceCasesQuery = serviceCasesQuery.Where(serviceCase => serviceCaseIds.Contains(serviceCase.Id));
-
-            var offerIds = scope.Ids(CrmEntityTypes.Offer);
-            offersQuery = offersQuery.Where(offer => offerIds.Contains(offer.Id));
-
-            var orderIds = scope.Ids(CrmEntityTypes.Order);
-            ordersQuery = ordersQuery.Where(order => orderIds.Contains(order.Id));
-
-            var invoiceIds = scope.Ids(CrmEntityTypes.Invoice);
-            invoicesQuery = invoicesQuery.Where(invoice => invoiceIds.Contains(invoice.Id));
-
-            // Owner-change requests are platform workflow records, not CRM
-            // source records. They are currently refreshed by a full/manual
-            // evaluation; an incremental CRM change must not scan them.
-            ownerChangesQuery = scope.AllowsRule("R-08")
-                ? ownerChangesQuery
-                : ownerChangesQuery.Where(_ => false);
-
-            var paceOwnerIds = scope.OwnerIds.ToArray();
-            targetsQuery = paceOwnerIds.Length == 0
-                ? targetsQuery.Where(_ => false)
-                : targetsQuery.Where(target => paceOwnerIds.Contains(target.OwnerId));
-            paceDealsQuery = paceOwnerIds.Length == 0
-                ? paceDealsQuery.Where(_ => false)
-                : paceDealsQuery.Where(deal => deal.OwnerId.HasValue && paceOwnerIds.Contains(deal.OwnerId.Value));
-        }
-
-        var customers = await customersQuery.ToArrayAsync(cancellationToken);
-        var leads = await leadsQuery.ToArrayAsync(cancellationToken);
-        var deals = await dealsQuery.ToArrayAsync(cancellationToken);
-        var paceDeals = (scope is null || scope.AllowsRule("R-11"))
-            ? await paceDealsQuery.ToArrayAsync(cancellationToken)
-            : Array.Empty<SalesDeal>();
-        var contracts = await contractsQuery.ToArrayAsync(cancellationToken);
-        var products = await productsQuery.ToArrayAsync(cancellationToken);
-        var appointments = await appointmentsQuery.ToArrayAsync(cancellationToken);
-        var serviceCases = await serviceCasesQuery.ToArrayAsync(cancellationToken);
-        var offers = await offersQuery.ToArrayAsync(cancellationToken);
-        var orders = await ordersQuery.ToArrayAsync(cancellationToken);
-        var invoices = await invoicesQuery.ToArrayAsync(cancellationToken);
-        var ownerChanges = await ownerChangesQuery.ToArrayAsync(cancellationToken);
-        var owners = await ownersQuery.ToArrayAsync(cancellationToken);
-        var targets = await targetsQuery.ToArrayAsync(cancellationToken);
-        var workingCalendar = (scope is null || scope.AllowsRule("R-09"))
-            ? await LoadWorkingCalendarAsync(cancellationToken)
-            : null;
-
-        var customerNames = customers.ToDictionary(customer => customer.Id, customer => customer.Name);
-        var dealNames = deals.ToDictionary(deal => deal.Id, deal => deal.Name);
-        var leadNames = leads.ToDictionary(lead => lead.Id, lead => lead.Name);
-        var ownerNames = owners.ToDictionary(owner => owner.Id, owner => owner.DisplayName);
-        var productCategories = products
-            .Where(product => product.IsActive && product.CategoryId.HasValue && product.Category is { IsActive: true })
-            .GroupBy(product => product.CategoryId!.Value)
-            .ToDictionary(group => group.Key, group => group.First().Category!.Name);
-        var candidates = new List<WorklistCandidate>();
-
-        if (scope is null || scope.AllowsRule("R-05"))
-        foreach (var deal in deals.Where(deal => deal.IsActive
-            && IsOpenStatus(deal.Status)
-            && !(deal.PipelineStage?.IsTerminal ?? false)))
-        {
-            var lastActivity = deal.LastActivityAt ?? deal.SourceCreatedAt;
-            if (!lastActivity.HasValue || lastActivity > now.AddDays(-ruleConfiguration.DealInactiveDays))
-                continue;
-
-            var dueAt = lastActivity.Value.AddDays(ruleConfiguration.DealInactiveDays);
-            var cockpitEscalation = lastActivity.Value <= now.AddDays(-ruleConfiguration.DealCockpitEscalationDays);
-            var title = deal.CustomerId is { } customerId && customerNames.TryGetValue(customerId, out var customerName)
-                ? $"{deal.Name} · {customerName}"
-                : deal.Name;
-            candidates.Add(new WorklistCandidate(
-                "deal-stalled", "R-05", "deal", deal.Id, deal.OwnerId, title,
-                cockpitEscalation
-                    ? $"Offener Deal seit {FormatAge(lastActivity.Value, now)} ohne dokumentierte Aktivität; Cockpit-Handlungspunkt ab {ruleConfiguration.DealCockpitEscalationDays} Tagen."
-                    : $"Offener Deal seit {FormatAge(lastActivity.Value, now)} ohne dokumentierte Aktivität (Grenzwert: {ruleConfiguration.DealInactiveDays} Tage).",
-                dueAt, deal.Amount, null, cockpitEscalation));
-        }
-
-        if (scope is null || scope.AllowsRule("R-14"))
-        foreach (var deal in deals.Where(deal => deal.IsActive
-            && IsLostStatus(deal.Status)
-            && IsReactivationLossReason(deal.LossReason)))
-        {
-            var lostAt = deal.ClosingAt ?? deal.SourceModifiedAt ?? deal.SourceCreatedAt;
-            if (!lostAt.HasValue || lostAt > now.AddDays(-ruleConfiguration.LostDealReactivationAgeDays))
-                continue;
-
-            candidates.Add(new WorklistCandidate(
-                "deal-reactivation", "R-14", "deal", deal.Id, deal.OwnerId,
-                $"Verlorenen Deal reaktivieren · {deal.Name}",
-                $"Verlorener Deal seit {FormatAge(lostAt.Value, now)}; Verlustgrund „{deal.LossReason}“ (Timing/Budget). Reaktivierung beim früheren Besitzer prüfen.",
-                lostAt.Value.AddDays(ruleConfiguration.LostDealReactivationAgeDays),
-                deal.Amount,
-                null,
-                true));
-        }
-
-        if (scope is null || scope.AllowsRule("R-06"))
-        foreach (var contract in contracts.Where(contract => contract.IsActive
-            && contract.EndAt is { } endAt
-            && endAt >= now
-            && endAt <= now.AddDays(ruleConfiguration.ContractRenewalHorizonDays)
-            && IsOpenStatus(contract.Status)))
-        {
-            var daysRemaining = Math.Max(0, (contract.EndAt!.Value - now).TotalDays);
-            var critical = daysRemaining <= ruleConfiguration.ContractCriticalDays;
-            var customerName = customerNames.GetValueOrDefault(contract.CustomerId) ?? "Unbekannter Kunde";
-            candidates.Add(new WorklistCandidate(
-                critical ? "contract-renewal-critical" : "contract-renewal", "R-06", "contract", contract.Id,
-                contract.OwnerId, $"Vertrag verlängern · {customerName}",
-                $"Vertragsende am {contract.EndAt.Value:dd.MM.yyyy}; noch {Math.Ceiling(daysRemaining):0} Tage.",
-                contract.EndAt.Value, contract.RecurringAmount));
-        }
-
-        if (scope is null || scope.AllowsRule("R-07"))
-        foreach (var customer in customers.Where(customer => customer.IsActive
-            && (!customer.LastContactAt.HasValue || customer.LastContactAt <= now.AddDays(-ruleConfiguration.ContactInactiveDays))))
-        {
-            var dueAt = ContactReactivationDueAt(customer.LastContactAt, customer.SourceCreatedAt,
-                ruleConfiguration.ContactInactiveDays, now);
-            candidates.Add(new WorklistCandidate(
-                "customer-stale", "R-07", "customer", customer.Id, customer.OwnerId,
-                $"Kontakt aufnehmen · {customer.Name}",
-                customer.LastContactAt.HasValue
-                    ? $"Letzter Kontakt vor {FormatAge(customer.LastContactAt.Value, now)}."
-                    : "Für den Kunden ist noch kein Kontakt dokumentiert.",
-                dueAt, customer.LifetimeRevenue));
-        }
-
-        if (scope is null || scope.AllowsRule("R-07"))
-        foreach (var lead in leads.Where(lead => lead.IsActive
-            && IsOpenStatus(lead.Status)
-            && (!lead.LastContactAt.HasValue
-                || lead.LastContactAt <= now.AddDays(-ruleConfiguration.ContactInactiveDays))))
-        {
-            var dueAt = ContactReactivationDueAt(lead.LastContactAt, lead.SourceCreatedAt,
-                ruleConfiguration.ContactInactiveDays, now);
-            candidates.Add(new WorklistCandidate(
-                "lead-reactivation", "R-07", "lead", lead.Id, lead.OwnerId,
-                $"Lead reaktivieren · {lead.Name}",
-                lead.LastContactAt.HasValue
-                    ? $"Letzter Kontakt vor {FormatAge(lead.LastContactAt.Value, now)}; Reaktivierung erforderlich."
-                    : "Für den Lead ist noch kein Kontakt dokumentiert; Reaktivierung erforderlich.",
-                dueAt, null));
-        }
-
-        if (scope is null || scope.AllowsRule("R-01") || scope.AllowsRule("R-02")
-            || scope.AllowsRule("R-03") || scope.AllowsRule("R-04") || scope.AllowsRule("R-09"))
-        foreach (var lead in leads.Where(lead => lead.IsActive
-            && IsOpenStatus(lead.Status)
-            && (lead.CallsSinceConversation > 0
-                || (!lead.FirstActivityAt.HasValue
-                    && !lead.LastContactAt.HasValue
-                    && !lead.LastPhoneCallAt.HasValue
-                    && lead.SourceCreatedAt is not null
-                    && CalculateWorkingHours(lead.SourceCreatedAt.Value, now, workingCalendar)
-                        >= ruleConfiguration.LeadFirstResponseWorkingHours))))
-        {
-            if (lead.CallsSinceConversation > ruleConfiguration.CallNotReachableAfterAttempts
-                && (scope is null || scope.AllowsRule("R-04")))
-            {
-                candidates.Add(new WorklistCandidate(
-                    "call-not-reachable", "R-04", "lead", lead.Id, lead.OwnerId,
-                    $"Erreichbarkeit klären · {lead.Name}",
-                    $"{lead.CallsSinceConversation} Anrufversuche seit dem letzten Gespräch ohne qualifiziertes Gespräch. Nicht erreichbar nur vorschlagen; CRM-Status bleibt unverändert.",
-                    lead.LastPhoneCallAt ?? now, null, null, true));
-            }
-            else if (lead.CallsSinceConversation >= ruleConfiguration.CallLongRunnerMinAttempts
-                && lead.CallsSinceConversation <= ruleConfiguration.CallLongRunnerMaxAttempts
-                && (scope is null || scope.AllowsRule("R-03")))
-            {
-                candidates.Add(new WorklistCandidate(
-                    "call-long-runner", "R-03", "lead", lead.Id, lead.OwnerId,
-                    $"Langläufer bearbeiten · {lead.Name}",
-                    $"{lead.CallsSinceConversation} Anrufversuche seit dem letzten Gespräch ohne qualifiziertes Gespräch; Wiedervorlage im {ruleConfiguration.CallLongRunnerIntervalDays}-Tage-Intervall.",
-                    (lead.LastPhoneCallAt ?? now).AddDays(ruleConfiguration.CallLongRunnerIntervalDays), null));
-            }
-            else if (lead.CallsSinceConversation >= 1
-                && lead.CallsSinceConversation <= ruleConfiguration.CallEmailFollowUpAttempts)
-            {
-                var isEmailAttempt = lead.CallsSinceConversation == ruleConfiguration.CallEmailFollowUpAttempts;
-                var ruleCode = isEmailAttempt ? "R-02" : "R-01";
-                if (scope is null || scope.AllowsRule(ruleCode))
-                {
-                    candidates.Add(new WorklistCandidate(
-                        isEmailAttempt ? "call-email-follow-up" : "call-follow-up",
-                        ruleCode,
-                        "lead",
-                        lead.Id,
-                        lead.OwnerId,
-                        isEmailAttempt
-                            ? $"E-Mail-Folgeaktion prüfen · {lead.Name}"
-                            : $"Erneut anrufen · {lead.Name}",
-                        isEmailAttempt
-                            ? $"Der {ruleConfiguration.CallEmailFollowUpAttempts}. Anrufversuch blieb ohne qualifiziertes Gespräch. E-Mail-Vorlage prüfen und Wiedervorlage setzen."
-                            : $"Anrufversuch {lead.CallsSinceConversation} seit dem letzten Gespräch blieb ohne qualifiziertes Gespräch.",
-                        (lead.LastPhoneCallAt ?? now).AddDays(isEmailAttempt
-                            ? ruleConfiguration.CallEmailFollowUpIntervalDays
-                            : ruleConfiguration.CallFollowUpIntervalDays),
-                        null,
-                        null,
-                        isEmailAttempt));
-                }
-            }
-            else if (scope is null || scope.AllowsRule("R-09"))
-            {
-                var leadCreatedAt = lead.SourceCreatedAt!.Value;
-                var dueAt = lead.ResponseDueAt
-                    ?? AddWorkingHours(leadCreatedAt, ruleConfiguration.LeadFirstResponseWorkingHours, workingCalendar);
-                var escalated = CalculateWorkingHours(leadCreatedAt, now, workingCalendar)
-                    >= ruleConfiguration.LeadEscalationWorkingHours;
-                candidates.Add(new WorklistCandidate(
-                    "lead-first-response", "R-09", "lead", lead.Id, lead.OwnerId,
-                    $"Lead qualifizieren · {lead.Name}",
-                    escalated
-                        ? $"Neuer Lead seit {FormatAge(leadCreatedAt, now)} ohne dokumentierte Aktivität; nach {ruleConfiguration.LeadEscalationWorkingHours} Arbeitsstunden an die Vertriebsleitung eskalieren."
-                        : $"Neuer Lead seit {FormatAge(leadCreatedAt, now)} ohne dokumentierte Aktivität.",
-                    dueAt, null, null, escalated));
+        var rules = (await db.SalesRuleDefinitions.Where(r => r.AutomationMode == TaskRuleEngine.Mode && r.IsEnabled).ToArrayAsync(ct))
+            .Where(r => TaskRuleEngine.Read(r) is { SchemaVersion: 2 } config
+                && (config.NotificationAudience != "none" || config.Escalation is { NotificationAudience: not "none" })).ToArray();
+        if (rules.Length == 0) return;
+        var graph = await TaskRuleGraph.LoadAsync(db, now, ct);
+        var recipients = await notificationOutbox.GetManagementRecipientsAsync(db.CurrentTenantId, actor.Subject, ct);
+        var known = await db.SalesNotifications.Select(n => n.NotificationKey).ToHashSetAsync(ct);
+        var owners = await db.SalesOwners.AsNoTracking().ToDictionaryAsync(o => o.Id, ct);
+        foreach (var rule in rules) {
+            var config = TaskRuleEngine.Read(rule);
+            var rows = graph.Match(config, now, ct).ToDictionary(r => r.Id);
+            var items = await db.SalesWorkItems.Include(w => w.Relations).Where(w => w.SourceRuleCode == rule.Code
+                && (w.Status == "open" || w.Status == "scheduled" || w.Status == "snoozed")).ToArrayAsync(ct);
+            foreach (var item in items) {
+                var target = item.Relations.FirstOrDefault(r => r.RelationRole == "primary");
+                if (target is null || !rows.TryGetValue(target.TargetId, out var row)) continue;
+                var escalated = TaskRuleGraphEngine.IsEscalated(config, row, now);
+                var audience = escalated ? config.Escalation!.NotificationAudience : config.NotificationAudience;
+                notificationOutbox.EnqueueRuleNotification(db, item, new WorkItemNotification(rule.Code, target.TargetType, target.TargetId, escalated),
+                    item.OwnerId is Guid owner ? owners.GetValueOrDefault(owner) : null, recipients, known, now, audience);
             }
         }
-
-        if ((scope is null || scope.AllowsRule("R-10")) && productCategories.Count > 0)
-        foreach (var customer in customers.Where(customer => customer.IsActive
-            && customer.LifetimeRevenue >= ruleConfiguration.CrossSellingMinimumCustomerValue
-            && productCategories.Count > 0))
-        {
-            var acquiredCategoryIds = deals
-                .Where(deal => deal.CustomerId == customer.Id && IsWonStatus(deal.Status))
-                .Join(products.Where(product => product.CategoryId.HasValue), deal => deal.ProductId,
-                    product => (Guid?)product.Id, (_, product) => product.CategoryId!.Value)
-                .Concat(contracts
-                    .Where(contract => contract.CustomerId == customer.Id && contract.IsActive)
-                    .Join(products.Where(product => product.CategoryId.HasValue), contract => contract.ProductId,
-                        product => (Guid?)product.Id, (_, product) => product.CategoryId!.Value))
-                .ToHashSet();
-
-            foreach (var category in productCategories.Where(category => !acquiredCategoryIds.Contains(category.Key)))
-            {
-                candidates.Add(new WorklistCandidate(
-                    "cross-sell", "R-10", "customer", customer.Id, customer.OwnerId,
-                    $"Cross-Selling · {customer.Name} · {category.Value}",
-                    $"Aktiver Kunde ohne Produkt aus der Kategorie „{category.Value}“.",
-                    now, customer.LifetimeRevenue, $"customer:{customer.Id:D}:category:{category.Key:D}"));
-            }
-        }
-
-        if (scope is null || scope.AllowsRule("R-13"))
-        foreach (var customer in customers.Where(customer => customer.IsActive
-            && customer.LifetimeRevenue is > 0
-            && customer.LifetimeRevenue >= ruleConfiguration.AccountCareMinimumRevenue
-            && (!customer.LastPhoneCallAt.HasValue
-                || customer.LastPhoneCallAt <= now.AddDays(-ruleConfiguration.AccountCareInactiveDays))))
-        {
-            var lastPhoneCall = customer.LastPhoneCallAt ?? customer.SourceCreatedAt ?? now;
-            candidates.Add(new WorklistCandidate(
-                "account-care", "R-13", "customer", customer.Id, customer.OwnerId,
-                $"Account Care · {customer.Name}",
-                customer.LastPhoneCallAt.HasValue
-                    ? $"Letztes Telefonat vor {FormatAge(customer.LastPhoneCallAt.Value, now)}; Umsatzhistorie vorhanden ({customer.LifetimeRevenue:0.##})."
-                    : $"Noch kein Telefonat dokumentiert; Umsatzhistorie vorhanden ({customer.LifetimeRevenue:0.##}).",
-                lastPhoneCall.AddDays(ruleConfiguration.AccountCareInactiveDays), customer.LifetimeRevenue));
-        }
-
-        if (scope is null || scope.AllowsRule("R-08"))
-        foreach (var deal in deals.Where(deal => deal.IsActive
-            && IsOpenStatus(deal.Status)
-            && IsOwnerChangeStage(deal.PipelineStage)))
-        {
-            var hasPendingRequest = ownerChanges.Any(request => request.TargetType == CrmEntityTypes.Deal
-                && request.TargetId == deal.Id
-                && IsPendingOwnerChange(request.Status));
-            if (hasPendingRequest)
-                continue;
-
-            var title = deal.CustomerId is { } customerId && customerNames.TryGetValue(customerId, out var customerName)
-                ? $"Zuständigkeit klären · {customerName}"
-                : $"Zuständigkeit klären · {deal.Name}";
-            candidates.Add(new WorklistCandidate(
-                "ownership-change", "R-08", CrmEntityTypes.Deal, deal.Id, deal.OwnerId,
-                title,
-                $"Der Deal befindet sich in der Stufe „{deal.PipelineStage!.Name}“. Alten Besitzer, Kontakt und Wert prüfen; die Vertriebsleitung entscheidet.",
-                now,
-                deal.Amount,
-                null,
-                true));
-        }
-
-        if (scope is null || scope.AllowsRule("R-11"))
-        {
-            var today = DateOnly.FromDateTime(now.UtcDateTime.Date);
-            var fiscalYear = await db.SalesFiscalYears
-                .AsNoTracking()
-                .Where(year => !year.IsClosed && year.StartsAt <= today && year.EndsAt >= today)
-                .OrderByDescending(year => year.StartsAt)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (fiscalYear is not null)
-            {
-                var fiscalTargets = targets
-                    .Where(target => target.FiscalYearId == fiscalYear.Id
-                        && IsRevenueTargetType(target.TargetType)
-                        && target.ValidFrom <= today
-                        && (!target.ValidTo.HasValue || target.ValidTo >= today))
-                    .ToArray();
-                var targetByOwner = fiscalTargets
-                    .GroupBy(target => target.OwnerId)
-                    .ToDictionary(
-                        group => group.Key,
-                        group => group.Any(target => target.TargetPeriodId is null)
-                            ? group.Where(target => target.TargetPeriodId is null).Sum(target => target.TargetValue)
-                            : group.Sum(target => target.TargetValue));
-                var elapsedDays = Math.Clamp(today.DayNumber - fiscalYear.StartsAt.DayNumber, 0, fiscalYear.EndsAt.DayNumber - fiscalYear.StartsAt.DayNumber + 1);
-                var totalDays = Math.Max(1, fiscalYear.EndsAt.DayNumber - fiscalYear.StartsAt.DayNumber + 1);
-                var timeShare = elapsedDays * 100m / totalDays;
-                var achievedByOwner = paceDeals
-                    .Where(deal => deal.IsActive
-                        && deal.OwnerId.HasValue
-                        && IsWonStatus(deal.Status)
-                        && deal.Amount.HasValue
-                        && deal.ClosingAt is { } closingAt
-                        && DateOnly.FromDateTime(closingAt.UtcDateTime.Date) >= fiscalYear.StartsAt
-                        && DateOnly.FromDateTime(closingAt.UtcDateTime.Date) <= fiscalYear.EndsAt)
-                    .GroupBy(deal => deal.OwnerId!.Value)
-                    .ToDictionary(group => group.Key, group => group.Sum(deal => deal.Amount!.Value));
-
-                foreach (var (ownerId, annualTarget) in targetByOwner.Where(item => item.Value > 0))
-                {
-                    var achieved = achievedByOwner.GetValueOrDefault(ownerId);
-                    var attainment = achieved / annualTarget * 100m;
-                    var pace = attainment - timeShare;
-                    if (pace >= -ruleConfiguration.TargetPaceGapPoints)
-                        continue;
-
-                    var ownerName = ownerNames.GetValueOrDefault(ownerId) ?? "Unbekannter Mitarbeiter";
-                    candidates.Add(new WorklistCandidate(
-                        "target-pace-gap", "R-11", CrmEntityTypes.Owner, ownerId, ownerId,
-                        $"Ziel-Pace prüfen · {ownerName}",
-                        $"Zielerreichung {attainment:0.##}% liegt {Math.Abs(pace):0.##} Punkte unter dem Zeitanteil ({timeShare:0.##}%). Team-Flag und Benachrichtigung an die Vertriebsleitung.",
-                        now,
-                        annualTarget,
-                        $"owner:{ownerId:D}:fiscal-year:{fiscalYear.Id:D}",
-                        true));
-                }
-            }
-        }
-
-        if (scope is null || scope.AllowsRule("R-12"))
-        foreach (var appointment in appointments.Where(appointment => appointment.IsActive
-            && appointment.RescheduleCount >= ruleConfiguration.AppointmentRescheduleCount
-            && IsOpenStatus(appointment.Status)))
-        {
-            var target = appointment.Relations.FirstOrDefault();
-            var targetName = target is null
-                ? null
-                : target.TargetType switch
-                {
-                    "customer" => customerNames.GetValueOrDefault(target.TargetId),
-                    "deal" => dealNames.GetValueOrDefault(target.TargetId),
-                    "lead" => leadNames.GetValueOrDefault(target.TargetId),
-                    _ => null
-                };
-            candidates.Add(new WorklistCandidate(
-                "appointment-rescheduled", "R-12", "appointment", appointment.Id, appointment.OwnerId,
-                $"Termin absichern · {appointment.Subject ?? targetName ?? "ohne Betreff"}",
-                $"Der Termin wurde bereits {appointment.RescheduleCount}× verschoben.",
-                appointment.StartsAt, null));
-        }
-
-        if (scope is null || scope.AllowsRule("R-15"))
-        foreach (var serviceCase in serviceCases.Where(serviceCase => serviceCase.IsActive
-            && IsOpenStatus(serviceCase.Status)
-            && (IsUrgentPriority(serviceCase.Priority)
-                || serviceCase.DueAt <= now
-                || (serviceCase.DueAt is null
-                    && serviceCase.OpenedAt is { } openedAt
-                    && openedAt <= now.AddDays(-ruleConfiguration.ServiceCaseResponseDays)))) )
-        {
-            var dueAt = serviceCase.DueAt
-                ?? serviceCase.OpenedAt?.AddDays(ruleConfiguration.ServiceCaseResponseDays)
-                ?? serviceCase.SourceCreatedAt
-                ?? now;
-            var customerName = serviceCase.CustomerId is { } customerId
-                ? customerNames.GetValueOrDefault(customerId)
-                : null;
-            var urgent = IsUrgentPriority(serviceCase.Priority) || dueAt <= now;
-            candidates.Add(new WorklistCandidate(
-                "service-case-overdue", "R-15", CrmEntityTypes.ServiceCase, serviceCase.Id, serviceCase.OwnerId,
-                $"Servicefall bearbeiten · {serviceCase.Subject}",
-                urgent
-                    ? $"Servicefall {serviceCase.Priority.ToLowerInvariant()} / {serviceCase.Status}; Frist {FormatAge(dueAt, now)} überschritten oder heute fällig.{(customerName is null ? string.Empty : $" Kunde: {customerName}.")}"
-                    : $"Servicefall seit {FormatAge(serviceCase.OpenedAt ?? serviceCase.SourceCreatedAt ?? now, now)} ohne dokumentierte Bearbeitung.",
-                dueAt,
-                null,
-                null,
-                urgent));
-        }
-
-        if (scope is null || scope.AllowsRule("R-16"))
-        foreach (var offer in offers.Where(offer => offer.IsActive
-            && IsOpenStatus(offer.Status)
-            && offer.SentAt is { } sentAt
-            && sentAt <= now.AddDays(-ruleConfiguration.OfferFollowUpDays)))
-        {
-            var customerName = offer.CustomerId is { } customerId
-                ? customerNames.GetValueOrDefault(customerId)
-                : null;
-            candidates.Add(new WorklistCandidate(
-                "offer-follow-up", "R-16", CrmEntityTypes.Offer, offer.Id, offer.OwnerId,
-                $"Angebot nachfassen · {offer.Name}",
-                $"Gesendetes Angebot seit {FormatAge(offer.SentAt!.Value, now)} ohne Entscheidung; Folgekontakt prüfen.{(customerName is null ? string.Empty : $" Kunde: {customerName}.")}",
-                offer.SentAt.Value.AddDays(ruleConfiguration.OfferFollowUpDays),
-                offer.Amount));
-        }
-
-        if (scope is null || scope.AllowsRule("R-17"))
-        foreach (var order in orders.Where(order => order.IsActive
-            && IsOpenStatus(order.Status)
-            && order.DeliveredAt is null
-            && order.PromisedAt is { } promisedAt
-            && promisedAt.AddDays(ruleConfiguration.OrderDeliveryEscalationDays) <= now))
-        {
-            var customerName = order.CustomerId is { } customerId
-                ? customerNames.GetValueOrDefault(customerId)
-                : null;
-            candidates.Add(new WorklistCandidate(
-                "order-overdue", "R-17", CrmEntityTypes.Order, order.Id, order.OwnerId,
-                $"Lieferverzug prüfen · {order.Name}",
-                $"Zugesagter Liefertermin war am {order.PromisedAt!.Value:dd.MM.yyyy}; Auftrag ist noch nicht abgeschlossen.{(customerName is null ? string.Empty : $" Kunde: {customerName}.")}",
-                order.PromisedAt.Value.AddDays(ruleConfiguration.OrderDeliveryEscalationDays),
-                order.Amount,
-                null,
-                true));
-        }
-
-        if (scope is null || scope.AllowsRule("R-18"))
-        foreach (var invoice in invoices.Where(invoice => invoice.IsActive
-            && IsOpenInvoice(invoice.Status)
-            && invoice.OpenAmount.GetValueOrDefault(invoice.Amount ?? 0m) > 0
-            && invoice.DueAt is { } dueAt
-            && dueAt.AddDays(ruleConfiguration.InvoiceOverdueGraceDays) <= now))
-        {
-            var customerName = invoice.CustomerId is { } customerId
-                ? customerNames.GetValueOrDefault(customerId)
-                : null;
-            var openAmount = invoice.OpenAmount.GetValueOrDefault(invoice.Amount ?? 0m);
-            candidates.Add(new WorklistCandidate(
-                "invoice-overdue", "R-18", CrmEntityTypes.Invoice, invoice.Id, invoice.OwnerId,
-                $"Überfällige Rechnung prüfen · {invoice.Name}",
-                $"Rechnung seit {FormatAge(invoice.DueAt!.Value, now)} überfällig; offener Betrag {openAmount:0.##} {invoice.Currency ?? "EUR"}.{(customerName is null ? string.Empty : $" Kunde: {customerName}.")}",
-                invoice.DueAt.Value.AddDays(ruleConfiguration.InvoiceOverdueGraceDays),
-                openAmount,
-                null,
-                true));
-        }
-
-        if (scope is null || scope.AllowsRule("R-08"))
-        foreach (var customer in customers.Where(customer => customer.IsActive
-            && customer.OwnerId.HasValue
-            && customer.OwnerAssignedAt is { } ownerAssignedAt
-            && ownerAssignedAt <= now.AddDays(-ruleConfiguration.OwnerChangeAfterDays)
-            && (!customer.LastContactAt.HasValue
-                || customer.LastContactAt <= now.AddDays(-ruleConfiguration.OwnerChangeNoContactDays))))
-        {
-            var hasPendingRequest = ownerChanges.Any(request => request.CustomerId == customer.Id
-                && IsPendingOwnerChange(request.Status));
-            if (hasPendingRequest)
-                continue;
-
-            var ownerName = ownerNames.GetValueOrDefault(customer.OwnerId!.Value) ?? "unbekannter Besitzer";
-            candidates.Add(new WorklistCandidate(
-                "ownership-change", "R-08", CrmEntityTypes.Customer, customer.Id, customer.OwnerId,
-                $"Zuständigkeit klären · {customer.Name}",
-                $"Kunde seit mehr als {ruleConfiguration.OwnerChangeAfterDays} Tagen bei {ownerName} und seit mehr als {ruleConfiguration.OwnerChangeNoContactDays} Tagen ohne Kontakt. Leitung entscheidet; kein automatischer Besitzerwechsel.",
-                customer.LastContactAt?.AddDays(ruleConfiguration.OwnerChangeNoContactDays) ?? now,
-                customer.LifetimeRevenue,
-                null,
-                true));
-        }
-
-        if (scope is null || scope.AllowsRule("R-08"))
-        foreach (var request in ownerChanges.Where(request => IsPendingOwnerChange(request.Status)))
-        {
-            var targetName = request.CustomerId is { } customerId
-                ? customerNames.GetValueOrDefault(customerId)
-                : request.TargetType switch
-                {
-                    "deal" => dealNames.GetValueOrDefault(request.TargetId),
-                    "lead" => leadNames.GetValueOrDefault(request.TargetId),
-                    _ => null
-                };
-            candidates.Add(new WorklistCandidate(
-                "ownership-change", "R-08", request.TargetType, request.TargetId,
-                request.ProposedOwnerId ?? request.OldOwnerId,
-                $"Zuständigkeit klären · {targetName ?? request.TargetType}",
-                request.Reason, request.RequestedAt, null, null, true));
-        }
-
-        return candidates;
+        await db.SaveChangesAsync(ct);
     }
 
     private async Task<EvaluationScope> BuildFullEvaluationScopeAsync(
@@ -1890,7 +1002,7 @@ public sealed class WorklistService(
             item.CreatedAt,
             item.AvailableFrom,
             item.SnoozedUntil,
-            item.RequiresApproval);
+            item.RequiresApproval) { Origin = item.Origin, SourceRuleVersion = item.SourceRuleVersion };
     }
 
     private sealed record WorklistExternalUrls(
@@ -1901,13 +1013,15 @@ public sealed class WorklistService(
         IReadOnlyCollection<SalesWorkItem> items,
         CancellationToken cancellationToken)
     {
+        var usedCodes = items.Where(item => item.SourceRuleCode is not null).Select(item => item.SourceRuleCode!).Distinct().ToArray();
         var definitions = await db.SalesRuleDefinitions
             .AsNoTracking()
-            .Where(rule => RuleCodes.Contains(rule.Code) || rule.AutomationMode == TaskRuleEngine.Mode)
+            .Where(rule => usedCodes.Contains(rule.Code) || rule.AutomationMode == TaskRuleEngine.Mode)
             .ToDictionaryAsync(rule => rule.Code, StringComparer.OrdinalIgnoreCase, cancellationToken);
 
-        return RuleCodes.Concat(definitions.Values.Where(r => r.AutomationMode == TaskRuleEngine.Mode
-            && TaskRuleEngine.Read(r).Source != "work-item").OrderBy(r => r.Name).Select(r => r.Code))
+        return definitions.Values.Where(rule => rule.IsEnabled && rule.AutomationMode == TaskRuleEngine.Mode
+                && TaskRuleEngine.Read(rule).Source != "work-item")
+            .Select(rule => rule.Code).Concat(usedCodes).Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(code =>
             {
                 var seed = DefaultRules.FirstOrDefault(rule => rule.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
@@ -1918,7 +1032,7 @@ public sealed class WorklistService(
                     definition?.Description ?? seed?.Description,
                     items.Count(item => string.Equals(item.SourceRuleCode, code, StringComparison.OrdinalIgnoreCase)));
             })
-            .ToArray();
+            .OrderBy(rule => rule.Name).ThenBy(rule => rule.Code).ToArray();
     }
 
     private static string PriorityBand(decimal score)
@@ -2355,6 +1469,7 @@ public sealed class WorklistService(
     private sealed record ActorInfo(string? Subject, string? DisplayName);
     private sealed record RuleDefinitionSeed(string Code, string Name, string Description, object Parameters);
 
+    // Display-only descriptions for historical rows. No evaluation or seeding uses this array.
     private static readonly RuleDefinitionSeed[] DefaultRules =
     [
         new("R-01", "Anruf-Folgeaktion", "Anrufversuch ohne qualifiziertes Gespräch; nächster Versuch nach 14 Tagen.", new { maxAttempts = 5, intervalDays = 14 }),
@@ -2462,7 +1577,11 @@ public sealed record WorklistItemDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset? AvailableFrom,
     DateTimeOffset? SnoozedUntil,
-    bool RequiresApproval);
+    bool RequiresApproval)
+{
+    public string? Origin { get; init; }
+    public int? SourceRuleVersion { get; init; }
+}
 
 public sealed record SnoozeWorklistItemRequest(DateTimeOffset? Until = null, bool Tomorrow = false);
 

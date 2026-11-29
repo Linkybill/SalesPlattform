@@ -104,7 +104,7 @@ internal sealed class OpenAiSalesChatModelFactory : ISalesChatModelFactory
 {
     public IChatClient Create(SalesModelSelection selection)
     {
-        var options = new OpenAIClientOptions();
+        var options = new OpenAIClientOptions { NetworkTimeout = Timeout.InfiniteTimeSpan };
         if (selection.Endpoint is not null) options.Endpoint = selection.Endpoint;
         return new OpenAIClient(new ApiKeyCredential(selection.ApiKey), options)
             .GetChatClient(selection.Model).AsIChatClient();
@@ -155,7 +155,7 @@ internal sealed partial class SalesStrategyAgent(ISalesChatModelFactory models, 
                     "sales_prepare_assignment" => "Zuweisungsvorschlag vorbereiten",
                     "sales_prepare_daily_plan" => "Tagesprofil vorbereiten",
                     "sales_model_info" => "Fachmodell und Anleitung zum Auftrag nachschlagen",
-                    "sales_rule_options" => "Regelfelder, Pipelines und Stufen nachschlagen",
+                    "sales_rule_options" => "Filteranleitung, Aufgabenfälle und verfügbare CRM-Felder laden",
                     "sales_list_rules" => "Gespeicherte Aufgabenfilter suchen",
                     "sales_get_rule" => "Regeldefinition laden",
                     "sales_preview_rule" => "Regelentwurf auf passende Datensätze prüfen",
@@ -174,7 +174,7 @@ internal sealed partial class SalesStrategyAgent(ISalesChatModelFactory models, 
                     output = new { error = "rule_validation", message = ex.Message,
                         nextStep = "Technischen Fehler anhand sales_rule_options selbst korrigieren; bei Versionskonflikt Regel neu laden. Keine fachlichen Kriterien oder Freigaben erfinden." };
                 }
-                if (report is not null) await report(new("status", "Werkzeug abgeschlossen. Antwort wird formuliert."));
+                if (report is not null) await report(new("status", "Informationen verarbeitet. Das Modell bearbeitet den Auftrag weiter."));
                 return output;
             };
         }

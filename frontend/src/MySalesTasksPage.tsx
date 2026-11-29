@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useApplicationContext } from '@hammer2fall/identity-platform-react'
 import './teams.css'
 import './mySalesTasks.css'
+import { safeCrmUrl } from './ReportEvidence'
 
 type Task = {
   ruleCode: string
@@ -15,6 +16,15 @@ type Task = {
   crmTaskUrl: string | null
   crmStatus: string | null
   crmCompletedAt: string | null
+  targetName?: string | null
+  targetType?: string | null
+  customerName?: string | null
+  phone?: string | null
+  email?: string | null
+  ownerName?: string | null
+  dueAt?: string | null
+  description?: string | null
+  status?: string | null
 }
 type Rule = { code: string; title: string; description: string | null; count: number }
 
@@ -25,6 +35,9 @@ export function MySalesTasksPage() {
   const [error, setError] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const [selectedRule, setSelectedRule] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(0)
+  useEffect(() => { setPage(0) }, [search, selectedRule, activeTenantId])
 
   useEffect(() => {
     if (!activeTenantId || !user) return
@@ -59,7 +72,11 @@ export function MySalesTasksPage() {
     return () => controller.abort()
   }, [activeTenantId, user, authorizedFetch, refresh])
 
-  const visibleTasks = tasks?.filter(task => selectedRule === null || task.ruleCode === selectedRule) ?? []
+  const visibleTasks = tasks?.filter(task => (selectedRule === null || task.ruleCode === selectedRule)
+    && [task.title, task.targetName, task.customerName, task.ownerName, task.phone, task.email, task.description]
+      .some(value => value?.toLocaleLowerCase('de').includes(search.trim().toLocaleLowerCase('de')))) ?? []
+  const currentPage = Math.min(page, Math.max(0, Math.ceil(visibleTasks.length / 25) - 1))
+  const date = (value: string) => new Date(value).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
   const selected = rules.find(rule => rule.code === selectedRule)
   const selectedName = selected?.title ?? 'Alle Aufgaben'
 
@@ -85,22 +102,41 @@ export function MySalesTasksPage() {
           <section className="my-tasks-results" aria-labelledby="my-tasks-category">
             <h2 id="my-tasks-category">{selectedName}</h2>
             {selected?.description && <p>{selected.description}</p>}
+            <label className="my-tasks-search">Aufgaben suchen
+              <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Aufgabe, Kunde, Kontakt oder Zuständiger" />
+            </label>
             <p role="status">{visibleTasks.length} {visibleTasks.length === 1 ? 'Aufgabe' : 'Aufgaben'}</p>
             {visibleTasks.length === 0
               ? <p>{selectedRule === null ? 'Keine offenen oder heute in Zoho erledigten Aufgaben.' : 'Keine Aufgaben für diese Regel.'}</p>
-              : <div className="teams-table-scroll"><table className="teams-table">
-          <thead><tr><th>Aufgabe</th><th>Regel</th><th>Branche</th><th>Zugewiesen am</th><th>Zoho-Status</th><th>Aktion</th></tr></thead>
-          <tbody>{visibleTasks.map(task => <tr key={task.id}>
-            <th scope="row">{task.title}{task.isRepresentation && <small> · Vertretung</small>}</th>
-            <td>{rules.find(rule => rule.code === task.ruleCode)?.title ?? 'Meine alten Aufgaben'}</td>
-            <td>{task.industry || '–'}</td>
-            <td><time dateTime={task.assignedOn}>{task.assignedOn.split('-').reverse().join('.')}</time></td>
-            <td>{task.crmCompletedAt ? 'Erledigt' : task.crmStatus || '–'}</td>
-            <td>{task.crmTaskUrl ? <a href={task.crmTaskUrl} target="_blank" rel="noreferrer">CRM-Aufgabe öffnen</a>
-              : task.crmUrl ? <a href={task.crmUrl} target="_blank" rel="noreferrer">CRM-Datensatz öffnen</a>
-                : '–'}</td>
-          </tr>)}</tbody>
-        </table></div>}
+              : <div className="my-task-cards">{visibleTasks.slice(currentPage * 25, (currentPage + 1) * 25).map(task => {
+                const taskUrl = safeCrmUrl(task.crmTaskUrl)
+                const targetUrl = safeCrmUrl(task.crmUrl)
+                const done = Boolean(task.crmCompletedAt) || task.status === 'completed'
+                const overdue = !done && task.dueAt && new Date(task.dueAt).getTime() < Date.now()
+                return <article className="my-task-card" key={task.id}>
+                  <header><h3>{task.title || 'CRM-Aufgabe ohne Titel'}</h3><span>{done ? 'Erledigt' : task.crmStatus || 'Offen'}{task.isRepresentation && ' · Vertretung'}</span></header>
+                  <p className="my-task-source">{task.ruleCode === 'crm:unruled' ? 'Aus dem CRM übernommen · ohne Regelbezug' : `Aufgabenfilter: ${rules.find(rule => rule.code === task.ruleCode)?.title ?? task.ruleCode}`}</p>
+                  <dl>
+                    <div><dt>Kunde / Bezug</dt><dd>{task.customerName || task.targetName || 'Kein zugehöriger Datensatz verfügbar'}</dd></div>
+                    {task.targetName && task.targetName !== task.customerName && task.customerName && <div><dt>Kontakt / Vorgang</dt><dd>{task.targetName}</dd></div>}
+                    <div className={overdue ? 'my-task-overdue' : undefined}><dt>Fällig</dt><dd>{task.dueAt ? <time dateTime={task.dueAt}>{date(task.dueAt)}{overdue && ' · Überfällig'}</time> : 'Keine Fälligkeit hinterlegt'}</dd></div>
+                    <div><dt>CRM-Verantwortlicher</dt><dd>{task.ownerName || 'Nicht hinterlegt'}</dd></div>
+                    {task.phone && <div><dt>Telefon</dt><dd>{task.phone}</dd></div>}
+                    {task.email && <div><dt>E-Mail</dt><dd>{task.email}</dd></div>}
+                  </dl>
+                  {task.description && <p className="my-task-description">{task.description}</p>}
+                  <div className="my-task-actions">
+                    {taskUrl && <a className="primary-button" href={taskUrl} target="_blank" rel="noopener noreferrer">Aufgabe im CRM öffnen ↗</a>}
+                    {targetUrl && targetUrl !== taskUrl && <a className="secondary-button" href={targetUrl} target="_blank" rel="noopener noreferrer">Zugehörigen Datensatz öffnen ↗</a>}
+                    {!taskUrl && <span>Für diese Aufgabe wurde kein CRM-Link übermittelt.</span>}
+                  </div>
+                </article>
+              })}</div>}
+            {visibleTasks.length > 25 && <div className="my-task-pagination">
+              <button type="button" className="secondary-button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Zurück</button>
+              <span>Seite {currentPage + 1} von {Math.ceil(visibleTasks.length / 25)}</span>
+              <button type="button" className="secondary-button" disabled={(currentPage + 1) * 25 >= visibleTasks.length} onClick={() => setPage(currentPage + 1)}>Weiter</button>
+            </div>}
           </section>
         </div>}
     </section>

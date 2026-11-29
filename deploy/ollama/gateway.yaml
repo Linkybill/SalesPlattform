@@ -28,7 +28,8 @@ data:
           proxy_set_header Connection "";
           proxy_set_header Host 127.0.0.1:11434;
           proxy_set_header Authorization "";
-          proxy_read_timeout 125s;
+          # Inactivity between upstream reads, not a total generation deadline.
+          proxy_read_timeout 3600s;
           proxy_buffering off;
         }
         location / { return 404; }

@@ -15,10 +15,10 @@ public static class TaskRuleGoals
 
     public static async Task<TaskGoalType[]> OptionsAsync(SalesPlattformDbContext db, CancellationToken ct)
     {
-        var rules = await db.SalesRuleDefinitions.AsNoTracking()
-            .Where(r => r.AutomationMode == TaskRuleEngine.Mode).ToArrayAsync(ct);
-        return rules.Where(r => TaskRuleEngine.Read(r).Scope == "acquisition" && TaskRuleEngine.Read(r).Source != "work-item").Select(r => new TaskGoalType(r.Code, r.Name + (r.IsEnabled ? "" : " (inaktiv)"), r.Description))
-            .Concat(TaskRuleDefaults.Definitions.Where(d => d.Configuration.Scope == "acquisition" && d.Configuration.Source != "work-item" && !rules.Any(r => r.Code == d.Code))
+        var allRules = await db.SalesRuleDefinitions.AsNoTracking().ToArrayAsync(ct);
+        var rules = allRules.Where(r => r.AutomationMode == TaskRuleEngine.Mode).ToArray();
+        return rules.Where(r => TaskRuleEngine.Read(r).Scope == "acquisition" && !TaskRuleEngine.RoutesDirectlyToOwner(TaskRuleEngine.Read(r).Source) && TaskRuleEngine.Read(r).Source != "work-item").Select(r => new TaskGoalType(r.Code, r.Name + (r.IsEnabled ? "" : " (inaktiv)"), r.Description))
+            .Concat(TaskRuleDefaults.Definitions.Where(d => d.Configuration.Scope == "acquisition" && d.Configuration.Source != "work-item" && !allRules.Any(r => r.Code == d.Code))
                 .Select(d => new TaskGoalType(d.Code, d.Title, d.Description))).OrderBy(r => r.Name).ToArray();
     }
 

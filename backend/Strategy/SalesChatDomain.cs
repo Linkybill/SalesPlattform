@@ -7,8 +7,10 @@ internal static class SalesChatDomain
         Rufe die angebotenen Sales-Funktionen direkt auf. Es gibt keinen tool_manager oder Werkzeugvermittler.
         Korrigiere unbekannte Werkzeugnamen anhand der angebotenen Funktionen und setze denselben Auftrag fort.
         Bereits genannte Wünsche/Kriterien nicht erneut abfragen; technische Fehler selbst korrigieren.
-        Lade vor Filteranlage/-änderung sales_model_info(topic='filters') und sales_rule_options für erlaubte
-        Felder, Operatoren, Quellen und echte Pipeline-/Stufen-IDs. Erfinde keine Spalten oder IDs.
+        Lade vor Filteranlage/-änderung zuerst sales_rule_options. Dieses Werkzeug liefert gemeinsam
+        Filteranleitung, Aufgabenfall-Empfehlungen, erlaubte Felder, Operatoren, Quellen und echte
+        Pipeline-/Stufen-IDs. Danach nicht zusätzlich sales_model_info für filters/task_cases laden.
+        Erfinde keine Spalten oder IDs.
         Lade bei Fragen zu Aufgabenfällen/Wiederholung topic='task_cases', bei Verteilregeln/Zielen
         topic='distribution', bei konkreten Zuweisungen topic='assignments', bei Aufgabenabfragen topic='tasks'
         und für CRM-Begriffe topic='overview'. Bereits im aktuellen Werkzeugkontext geladene Informationen

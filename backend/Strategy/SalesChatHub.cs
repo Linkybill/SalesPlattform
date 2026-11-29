@@ -32,18 +32,16 @@ internal sealed class SalesChatHub(SalesModelSettings settings, SalesStrategyAge
         try
         {
             if (previous != http) accessor.HttpContext = http;
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Context.ConnectionAborted);
-            deadline.CancelAfter(TimeSpan.FromSeconds(120));
-            var status = await settings.ResolveAsync(SalesStrategyEndpoints.Tenant(http), http.User, deadline.Token);
+            var cancellationToken = Context.ConnectionAborted;
+            var status = await settings.ResolveAsync(SalesStrategyEndpoints.Tenant(http), http.User, cancellationToken);
             if (!status.Enabled || status.Selection is not { } selection)
                 throw new HubException("Bitte den Vertriebsassistenten in den Mandanteneinstellungen aktivieren und konfigurieren.");
-            deadline.CancelAfter(TimeSpan.FromSeconds(selection.Provider == "ollama" ? 180 : 60));
-            return await agent.RespondAsync(selection, input.Question!.Trim(), input.History ?? [], deadline.Token,
-                update => Clients.Caller.SendAsync("Progress", update, deadline.Token));
+            return await agent.RespondAsync(selection, input.Question!.Trim(), input.History ?? [], cancellationToken,
+                update => Clients.Caller.SendAsync("Progress", update, cancellationToken));
         }
         catch (OperationCanceledException) when (!Context.ConnectionAborted.IsCancellationRequested)
         {
-            throw new HubException("Das Modell hat sein Zeitlimit erreicht. Du kannst die Frage erneut senden.");
+            throw new HubException("Die Verbindung zum Modell wurde abgebrochen. Bereits vorbereitete Entwürfe werden wieder geladen.");
         }
         catch (UnauthorizedAccessException)
         {

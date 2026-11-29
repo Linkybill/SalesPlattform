@@ -1,5 +1,85 @@
 # Offene Punkte, Entscheidungen und Status
 
+## Konsolidierter Arbeitsstand 29.11.2026
+
+Verbindlich ist der aktuelle Stand in 00-projektkontext.md: Aufgabenfilter
+unterscheiden Bestandskunden und Nichtbestandskunden; Aufgaben behalten ihren
+Filterbezug oder werden als CRM-Aufgaben ohne Regelbezug importiert. Die neue
+quellenuebergreifende Filterauswertung ersetzt die bisherigen festen Generatoren.
+Verteilregeln referenzieren Filter mit Tagesmengen. Fehlende Referenzen sind
+sichtbar und bereinigbar; beim Entfernen eines Filters werden Verweise entfernt.
+
+Die Verteilregeloberflaeche hat entfernbare Filtereintraege und sendet keine
+versteckten alten Planungswerte zurueck. Tokenaktualisierungen sollen den Editor
+nicht mehr neu laden. Die Erstellungsvorschau ist direkt am jeweiligen
+Filtereintrag per Menue erreichbar; der separate Erklaerblock wurde entfernt.
+
+Offen bleibt die Laufzeitvalidierung des gesamten Aenderungsstands nach dem
+Deployment durch den Benutzer. Ergaenzte Regressionstests wurden nicht ausgefuehrt.
+Es wurde kein Build gestartet und kein Deployment durch den Agenten vorgenommen.
+
+
+## HTTP 500 beim CRM-Aufgabenimport nach Reset (29.11.2026)
+
+Live-Logs 01:17:58 MEZ: CrmImportedTaskService.ReconcileAsync scheitert mit
+PostgreSQL 23505 am Unique-Index auf TenantId/AssignedOn/TargetType/TargetId.
+Mehrere verschiedene CRM-Aufgaben können dasselbe Ziel am selben Tag haben.
+Der neue Importcode ist inzwischen im laufenden Backend angekommen; die alte
+Eindeutigkeitsregel wurde bei seiner Einführung übersehen.
+
+Lokaler Fix: partielle Eindeutigkeit für RuleScope IS DISTINCT FROM 'crm'.
+Die Eindeutigkeit je TenantId/WorkItemId bleibt bestehen: weiterhin nur eine
+Zuweisung je Aufgabe. Neue Migration AllowImportedTasksForSameTarget sowie
+Modell/Snapshot angepasst; Regression für zwei CRM-Aufgaben am selben Ziel/Tag
+und wiederholten Import ergänzt. Syntax geprüft, keine Builds/Tests ausgeführt.
+Nicht deployed und keine Live-Schemaänderung durch den Agenten durchgeführt.
+Nach Deployment genügt Arbeitsliste aktualisieren für die vorhandenen importierten
+CRM-Task-Aktivitäten. Ein erneuter Vollimport behebt den Constraintfehler nicht.
+
+## Lokaler Aufgabenreset ausgeführt (29.11.2026, ca. 01:04 MEZ)
+
+Auf ausdrücklichen Benutzerauftrag ohne Betriebsstopp oder Backup direkt ausgeführt.
+Ziel: sales_plattform_shared, Mandant 5ec8374a-29f5-40c9-973b-6dc02aa4bba6.
+Vorher 2.522 lokale Aufgaben, gelöscht einschließlich 50 Zuweisungen und
+1.033.663 verknüpften Regelauswertungen; 2.303 CRM-Verknüpfungen entkoppelt.
+Das vorbereitete SQL wurde einmalig ohne die Prüfung der neuen Herkunftsspalten
+verwendet, weil diese im aktuellen Live-Schema noch fehlen. Keine Migration,
+kein Deployment, keine CRM-Schreib-/Löschaufrufe. Alle 3.344 importierten
+CRM-Task-Aktivitäten bleiben erhalten.
+
+SSH-Wartezeit endete nach 45 Sekunden; PostgreSQL führte die Transaktion weiter
+und bestätigte sie anschließend. Ein späterer Abbruchversuch fand den Prozess
+bereits nicht mehr. Kein Hilfsindex angelegt, kein zweiter Löschlauf durchgeführt.
+Nachkontrolle um 01:04:21 MEZ: keine alten Zuweisungen/Verknüpfungen oder
+verknüpften Regelauswertungen mehr. Ein laufender Generator hatte bereits
+220 neue Aufgaben erzeugt, alle Erstellungszeit 01:04:02 MEZ:
+211 DEFAULT-COLD-CALL, 9 DEFAULT-REACTIVATION. Deshalb ist die laufende Plattform
+nach dem Reset nicht dauerhaft leer. Die Herkunfts-/Importneuerungen sind damit
+nicht als deployed oder live funktionsgeprüft bestätigt.
+
+## Lokaler Aufgabenreset und CRM-Herkunft (29.11.2026, noch nicht ausgerollt)
+
+Benutzerentscheidung: ausschließlich Aufgaben in SalesPlattform löschen; CRM-Aufgaben
+behalten und neu übernehmen. Keine CRM-Löschung. Der mandantenbezogene Operatorlauf
+`deploy/reset-local-tasks.sql` ist vorbereitet, aber NICHT ausgeführt. Erst nach
+Deployment des neuen Backends, mit angehaltenen Schreibern und Datenbanksicherung
+anwenden; sonst kann der alte Generator sofort wieder Altaufgaben erzeugen.
+
+Neu erzeugte Aufgaben speichern Origin=rule, Filter-ID/-Code und Erzeugungsversion.
+Bekannte CRM-Rückimporte behalten diese Herkunft. Unbekannte CRM-Aufgaben erhalten
+Origin=crm ohne Filterbezug. Sie werden aus vorhandenen importierten Aktivitäten
+projiziert, auch wenn das CRM seit dem Reset keine Änderung gemeldet hat. Eigene
+Navigation: „Aufgaben ohne Regelbezug (aus CRM)“. Explizite Zuweisung ausschließlich
+über eindeutiges CRM-Aufgabenbesitzer-Mapping; kein Mengenprofil, kein Kundenbesitzer-
+Fallback. Fehlende/mehrdeutige Mappings bleiben unzugewiesen. CRM-Importaufgaben
+werden nicht erneut als neue CRM-Aufgaben exportiert. Nach dem bewussten Reset
+ist der bisherige lokale Filterbezug gelöscht; erhaltene CRM-Aufgaben erscheinen
+folglich ohne Regelbezug.
+
+Lokale Codeänderungen; kein Deployment, kein Build und keine Testausführung.
+Regressionen für wiederholten Import, Mappingentzug/-konflikt, Erledigung und
+Erhalt bekannter Herkunft ergänzt, noch nicht ausgeführt.
+
 ## Konfigurierbarer ErzeugungsschlÃ¼ssel je Aufgabenfilter (28.11.2026)
 
 BestÃ¤tigte Bezeichnung in der OberflÃ¤che: â€žAufgabenfallâ€œ, mit der Frage
@@ -1256,3 +1336,10 @@ Browser-Speicher. Ablauf und erneute BerechtigungsprÃ¼fung der bestehenden BestÃ
 bleiben erhalten; keine automatische Wiederholung von Schreibaktionen. Verwerfen und
 erfolgreiches BestÃ¤tigen entfernen den gespeicherten Vorschlag. VorschlÃ¤ge werden nicht
 dadurch zu gespeicherten oder aktiven Aufgabenfiltern.
+
+## 29.11.2026 â€“ Sichtbarer Arbeitsstatus im Vertriebschat
+
+Laufende Chat-AuftrÃ¤ge erhalten einen dauerhaft sichtbaren Ladeindikator direkt
+unter dem Chatkopf, mit aktuellem Arbeitsschritt und verstrichener Zeit. Auch
+minimiert bleibt die AktivitÃ¤t sichtbar. Keine erfundene Prozentanzeige; lÃ¤ngere
+Wartezeiten erhalten einen Hinweis. Auf Benutzerwunsch kein Build und kein Deployment.

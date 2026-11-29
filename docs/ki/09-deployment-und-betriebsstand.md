@@ -1,5 +1,58 @@
 # Sales: Deployment- und Betriebsstand
 
+## Repository-Stand fuer Commit und Push (29.11.2026)
+
+Der aktuelle Arbeitsstand umfasst Filtergraph und Standardfiltermigration,
+Aufgabenherkunft/CRM-Import samt Indexkorrektur, Filterreferenzbereinigung,
+KI-Kontext-/Laufzeitanpassungen sowie Aufgaben- und Verteilregeloberflaechen.
+Die Vorschau der Aufgabenerstellung sitzt jetzt im Menue am Filtereintrag.
+Details und fachliche Entscheidungen stehen in 00-projektkontext.md und
+10-filtermodell-migration.md.
+
+Dieser Eintrag ist kein Rolloutnachweis. Der Benutzer deployt selbst; der Agent
+startet weder Deployment noch Build. Tests wurden nicht ausgefuehrt. Bisherige
+Syntax-/Diffpruefungen ersetzen keine Integrationstests. Die unten dokumentierten
+Live-Eingriffe und frueheren Beobachtungen gelten nur fuer ihren jeweiligen Stand.
+
+
+## HTTP 500 beim CRM-Aufgabenimport nach Reset (29.11.2026)
+
+Live-Logs 01:17:58 MEZ: CrmImportedTaskService.ReconcileAsync scheitert mit
+PostgreSQL 23505 am Unique-Index auf TenantId/AssignedOn/TargetType/TargetId.
+Mehrere verschiedene CRM-Aufgaben können dasselbe Ziel am selben Tag haben.
+Der neue Importcode ist inzwischen im laufenden Backend angekommen; die alte
+Eindeutigkeitsregel wurde bei seiner Einführung übersehen.
+
+Lokaler Fix: partielle Eindeutigkeit für RuleScope IS DISTINCT FROM 'crm'.
+Die Eindeutigkeit je TenantId/WorkItemId bleibt bestehen: weiterhin nur eine
+Zuweisung je Aufgabe. Neue Migration AllowImportedTasksForSameTarget sowie
+Modell/Snapshot angepasst; Regression für zwei CRM-Aufgaben am selben Ziel/Tag
+und wiederholten Import ergänzt. Syntax geprüft, keine Builds/Tests ausgeführt.
+Nicht deployed und keine Live-Schemaänderung durch den Agenten durchgeführt.
+Nach Deployment genügt Arbeitsliste aktualisieren für die vorhandenen importierten
+CRM-Task-Aktivitäten. Ein erneuter Vollimport behebt den Constraintfehler nicht.
+
+## Lokaler Aufgabenreset ausgeführt (29.11.2026, ca. 01:04 MEZ)
+
+Auf ausdrücklichen Benutzerauftrag ohne Betriebsstopp oder Backup direkt ausgeführt.
+Ziel: sales_plattform_shared, Mandant 5ec8374a-29f5-40c9-973b-6dc02aa4bba6.
+Vorher 2.522 lokale Aufgaben, gelöscht einschließlich 50 Zuweisungen und
+1.033.663 verknüpften Regelauswertungen; 2.303 CRM-Verknüpfungen entkoppelt.
+Das vorbereitete SQL wurde einmalig ohne die Prüfung der neuen Herkunftsspalten
+verwendet, weil diese im aktuellen Live-Schema noch fehlen. Keine Migration,
+kein Deployment, keine CRM-Schreib-/Löschaufrufe. Alle 3.344 importierten
+CRM-Task-Aktivitäten bleiben erhalten.
+
+SSH-Wartezeit endete nach 45 Sekunden; PostgreSQL führte die Transaktion weiter
+und bestätigte sie anschließend. Ein späterer Abbruchversuch fand den Prozess
+bereits nicht mehr. Kein Hilfsindex angelegt, kein zweiter Löschlauf durchgeführt.
+Nachkontrolle um 01:04:21 MEZ: keine alten Zuweisungen/Verknüpfungen oder
+verknüpften Regelauswertungen mehr. Ein laufender Generator hatte bereits
+220 neue Aufgaben erzeugt, alle Erstellungszeit 01:04:02 MEZ:
+211 DEFAULT-COLD-CALL, 9 DEFAULT-REACTIVATION. Deshalb ist die laufende Plattform
+nach dem Reset nicht dauerhaft leer. Die Herkunfts-/Importneuerungen sind damit
+nicht als deployed oder live funktionsgeprüft bestätigt.
+
 ## Sitzung und Entwurfssicherung: Generation 35 (28.11.2026)
 
 Publikation `0ff6bac2-625a-48c5-8686-987164c6bef2`, Snapshot

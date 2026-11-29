@@ -13,8 +13,8 @@ function subscribe(listener: () => void) {
 export function useDashboardSection(area: DashboardArea) {
   const search = useSyncExternalStore(subscribe, () => window.location.search)
   const key = new URLSearchParams(search).get('section')
-  const choices = area === 'worklist' ? [...workThemes, { key: 'all' }, { key: 'other' }] : reportSections
-  return choices.some(choice => choice.key === key) ? key! : area === 'worklist' ? 'all' : 'year'
+  const choices = area === 'worklist' ? [...workThemes, { key: 'all' }, { key: 'other' }, { key: 'crm-unruled' }] : reportSections
+  return (area === 'worklist' && key?.startsWith('rule:') && key.length > 5) || choices.some(choice => choice.key === key) ? key! : area === 'worklist' ? 'all' : 'year'
 }
 
 export function dashboardSectionUrl(area: DashboardArea, key: string) {

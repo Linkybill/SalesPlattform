@@ -1,5 +1,14 @@
 # Ollama-Kontext für den Sales-Agenten
 
+## Lange Modellantworten (29.11.2026, noch nicht ausgerollt)
+
+`gateway.yaml` setzt `proxy_read_timeout` auf 3600 Sekunden. Dies begrenzt nur
+die Pause zwischen Upstream-Daten, nicht die Gesamtdauer eines Auftrags. Zuvor
+waren es 125 Sekunden, was bereits die erste Modellantwort abbrechen konnte.
+Das App-Deployment aktualisiert dieses Gateway nicht. Das Manifest muss separat
+angewendet und das Gateway danach neu gestartet werden, damit nginx die Änderung
+übernimmt. Kein Deployment durch den Agenten: der Benutzer rollt selbst aus.
+
 Der Dienst muss genügend Kontext für Systemanweisung, Werkzeugschemas, bisherigen
 Dialog, aktuellen Auftrag und Werkzeugergebnisse bereitstellen. Alle diese
 Nachrichten werden bei jeder Werkzeugiteration übertragen. Bei 4096 Tokens hat

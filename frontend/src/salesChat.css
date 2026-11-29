@@ -12,6 +12,14 @@
 .sales-chat-launcher[hidden], .sales-chat-window[hidden] { display: none; }
 .sales-chat-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.5rem 0.65rem 0.5rem 1rem; background: var(--ip-surface-raised, #162d49); border-bottom: 1px solid var(--ip-border, #294766); }
 .sales-chat-header h2 { margin: 0; font-size: 1rem; }
+.sales-chat-activity { display: flex; flex-shrink: 0; align-items: flex-start; gap: 0.75rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--ip-border, #294766); background: var(--ip-surface-raised, #162d49); }
+.sales-chat-activity > div { min-width: 0; overflow-wrap: anywhere; }
+.sales-chat-activity p { margin: 0; }
+.sales-chat-activity small { display: block; margin-top: 0.25rem; }
+.sales-chat-activity .sales-chat-wait-hint { margin-top: 0.5rem; font-size: 0.85rem; }
+.sales-chat-spinner { display: inline-block; flex: 0 0 auto; width: 1rem; height: 1rem; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: sales-chat-spin 0.8s linear infinite; }
+@keyframes sales-chat-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sales-chat-spinner { animation: none; } }
 .sales-chat-close { border: 0; background: transparent; color: inherit; font: inherit; font-size: 1.5rem; width: 2.75rem; height: 2.75rem; cursor: pointer; }
 .sales-chat-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1rem; }
 .sales-chat-widget button:focus-visible, .sales-chat-widget textarea:focus-visible { outline: 2px solid var(--ip-accent, #71d9ec); outline-offset: 2px; }

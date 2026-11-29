@@ -62,7 +62,7 @@ public sealed class CrmTaskMirrorService(
         var now = DateTimeOffset.UtcNow;
         var items = await db.SalesWorkItems
             .Include(item => item.Relations)
-            .Where(item => item.TenantId == tenantId && ActiveStatuses.Contains(item.Status))
+            .Where(item => item.TenantId == tenantId && item.Origin != "crm" && ActiveStatuses.Contains(item.Status))
             .Where(item => !item.Relations.Any(relation => relation.TargetType == CrmEntityTypes.Lead &&
                 db.SalesLeads.Any(lead => lead.TenantId == tenantId && lead.Id == relation.TargetId &&
                     (!lead.IsActive || lead.SourceDeletedAt != null))))

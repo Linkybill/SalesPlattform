@@ -386,7 +386,8 @@ public sealed class SalesPlattformDbContext(DbContextOptions<SalesPlattformDbCon
         Table<SalesOwnershipReconciliation>(modelBuilder, "sales_ownership_reconciliation")
             .HasIndex(p => p.TenantId).IsUnique();
         assignment.HasIndex(p => new { p.TenantId, p.WorkItemId }).IsUnique();
-        assignment.HasIndex(p => new { p.TenantId, p.AssignedOn, p.TargetType, p.TargetId }).IsUnique();
+        assignment.HasIndex(p => new { p.TenantId, p.AssignedOn, p.TargetType, p.TargetId }).IsUnique()
+            .HasFilter("\"RuleScope\" IS DISTINCT FROM 'crm'");
         assignment.HasIndex(p => new { p.TenantId, p.MembershipId, p.AssignedOn });
         owner.Property(item => item.DisplayName).HasMaxLength(300).IsRequired();
         owner.Property(item => item.Email).HasMaxLength(320);
@@ -625,6 +626,7 @@ public sealed class SalesPlattformDbContext(DbContextOptions<SalesPlattformDbCon
         workItem.Property(item => item.Reason).HasColumnType("text");
         workItem.Property(item => item.ClosureReason).HasMaxLength(60);
         workItem.Property(item => item.PriorityScore).HasPrecision(10, 2);
+        workItem.Property(item => item.Origin).HasMaxLength(20);
         workItem.Property(item => item.SourceRuleCode).HasMaxLength(50);
         workItem.Property(item => item.GenerationKey).HasMaxLength(64);
         workItem.HasIndex(item => new { item.TenantId, item.GenerationKey }).IsUnique();

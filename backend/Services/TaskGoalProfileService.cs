@@ -29,6 +29,26 @@ public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesP
         return profiles.Select(Describe).ToArray();
     }
 
+    public async Task<TaskRuleReferenceIssue[]> ReferencesAsync(ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!await access.IsCurrentTenantAdminAsync(user, ct)) throw new UnauthorizedAccessException();
+        await using var session = await factory.OpenReadOnlyAsync(ct);
+        return await TaskRuleReferences.InspectAsync(session.Context, ct);
+    }
+
+    public async Task<int> RemoveMissingReferencesAsync(ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!await access.IsCurrentTenantAdminAsync(user, ct)) throw new UnauthorizedAccessException();
+        await using var session = await factory.OpenAsync(ct);
+        var db = session.Context;
+        await using var transaction = await SalesTaskPlanningService.LockAsync(db, ct);
+        var issues = await TaskRuleReferences.InspectAsync(db, ct);
+        var existing = await db.SalesRuleDefinitions.Where(r => r.AutomationMode == TaskRuleEngine.Mode).Select(r => r.Code).ToHashSetAsync(ct);
+        var removed = await TaskRuleReferences.RemoveAsync(db, issues.Where(i => !existing.Contains(i.Code)).Select(i => i.Code).ToHashSet(), ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
+        return removed;
+    }
+
     public async Task<string[]> IndustriesAsync(CancellationToken ct)
     {
         await using var session = await factory.OpenReadOnlyAsync(ct);
@@ -57,7 +77,10 @@ public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesP
     {
         if (!await access.IsCurrentTenantAdminAsync(user, ct)) throw new UnauthorizedAccessException();
         await using var session = await factory.OpenAsync(ct);
-        return await SaveToDatabaseAsync(session.Context, id, request, ct, creationId);
+        await using var transaction = await SalesTaskPlanningService.LockAsync(session.Context, ct);
+        var saved = await SaveToDatabaseAsync(session.Context, id, request, ct, creationId);
+        if (transaction is not null) await transaction.CommitAsync(ct);
+        return saved;
     }
 
     public static void Validate(SaveTaskGoalProfileRequest request)
@@ -66,15 +89,13 @@ public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesP
             throw new ArgumentException("Bitte einen Profilnamen mit 1 bis 200 Zeichen eingeben.");
         if (request.DailyCapacityMinutes is < 1 or > 1440)
             throw new ArgumentException("Die Tageskapazität muss zwischen 1 und 1440 Minuten liegen.");
-        if (request.Items is null || request.Items.Length is < 1 or > 500 || request.Items.Any(i => i is null || string.IsNullOrWhiteSpace(i.TaskType))
+        if (request.Items is null || request.Items.Length > 500 || request.Items.Any(i => i is null || string.IsNullOrWhiteSpace(i.TaskType))
             || request.Items.Select(i => TaskRuleGoals.Code(i.TaskType)).Distinct().Count() != request.Items.Length)
             throw new ArgumentException("Bitte jede ausgewählte Regel genau einmal angeben.");
         if (request.Items.Any(i => i.DailyTarget is < 0 or > 10000))
             throw new ArgumentException("Das Tagesziel muss zwischen 0 und 10000 liegen.");
         if (request.Items.Any(i => i.SharePercent is < 0 or > 100 || i.MinutesPerTask is < 1 or > 1440 || i.Priority is < 1 or > 4))
             throw new ArgumentException("Die optionalen Planungswerte liegen außerhalb des gültigen Bereichs.");
-        if (request.Items.All(i => i.DailyTarget == 0))
-            throw new ArgumentException("Bitte mindestens ein Tagesziel größer als null festlegen.");
     }
 
     public static async Task<TaskGoalProfileDto> SaveToDatabaseAsync(SalesPlattformDbContext db, Guid? id,

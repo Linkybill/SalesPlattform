@@ -51,6 +51,16 @@ export function SalesChatWidget({ model, initiallyOpen = false }: { model: Model
   const [partialAnswer, setPartialAnswer] = useState('')
   const pending = useRef<AbortController | null>(null)
   const [restoring, setRestoring] = useState(true)
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
+  const working = busy || restoring
+
+  useEffect(() => {
+    setElapsedSeconds(0)
+    if (!working) return
+    const startedAt = Date.now()
+    const timer = window.setInterval(() => setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000)), 1000)
+    return () => window.clearInterval(timer)
+  }, [working])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -115,7 +125,7 @@ export function SalesChatWidget({ model, initiallyOpen = false }: { model: Model
     setTurns(submitted)
     const connection = new HubConnectionBuilder()
       .withUrl(`${tenantApplicationPath.applicationBaseUrl.replace(/\/$/, '')}/api/strategy/hub`, {
-        accessTokenFactory: () => getAccessToken(240),
+        accessTokenFactory: () => getAccessToken(),
         headers: { 'X-Tenant-Id': activeTenantId },
         transport: HttpTransportType.LongPolling,
         withCredentials: false,
@@ -147,10 +157,22 @@ export function SalesChatWidget({ model, initiallyOpen = false }: { model: Model
       }
     } catch (error) {
       const detail = error instanceof Error ? error.message.split('HubException: ')[1] : undefined
-      setTurns(turns)
+      setTurns(submitted)
       setQuestion(text)
       setAskError(controller.signal.aborted ? 'Antwort abgebrochen.' : detail
         || 'Die Live-Verbindung wurde unterbrochen. Du kannst die Frage erneut senden.')
+      if (!controller.signal.aborted) {
+        setProgress('Bereits vorbereitete Entwürfe werden gesucht …')
+        try {
+          const response = await authorizedFetch('/api/strategy/drafts', {
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+          })
+          if (response.ok) {
+            const drafts: { question: string; expired: boolean; change: Change }[] = await response.json()
+            if (!controller.signal.aborted) setChanges(drafts.map(draft => ({ ...draft.change, question: draft.question, expired: draft.expired })))
+          }
+        } catch { /* Keep the original timeout/connection error visible. Saved cards can still be restored on reload. */ }
+      }
     } finally {
       controller.signal.removeEventListener('abort', stop)
       stop()
@@ -208,7 +230,16 @@ export function SalesChatWidget({ model, initiallyOpen = false }: { model: Model
         <h2 id="sales-chat-title">Vertriebsassistent</h2>
         <button ref={minimizeButton} type="button" className="sales-chat-close" onClick={close} aria-label="Chat minimieren">−</button>
       </header>
+      {working && <div className="sales-chat-activity">
+        <span className="sales-chat-spinner" aria-hidden="true" />
+        <div>
+          <p role="status">{restoring ? 'Gesicherte Entwürfe werden geladen …' : progress || 'Änderung wird verarbeitet …'}</p>
+          <small aria-hidden="true">{Math.floor(elapsedSeconds / 60)}:{String(elapsedSeconds % 60).padStart(2, '0')} vergangen</small>
+          {busy && progress && elapsedSeconds >= 30 && <p className="sales-chat-wait-hint">Die Verarbeitung dauert länger. Du kannst weiter warten oder die Antwort abbrechen.</p>}
+        </div>
+      </div>}
       <div className="sales-chat-content">
+      {askError && <p className="teams-error" role="alert">{askError}</p>}
       {model.available ? <>
         {steps.length > 0 && <section className="sales-chat-change" aria-label="Arbeitsschritte">
           <strong>Arbeitsschritte</strong>
@@ -238,17 +269,14 @@ export function SalesChatWidget({ model, initiallyOpen = false }: { model: Model
         <form onSubmit={ask} className="sales-chat-form">
           <label htmlFor="sales-strategy-question">Nachricht</label>
           <textarea ref={input} id="sales-strategy-question" value={question} onChange={event => setQuestion(event.target.value)} maxLength={1200} rows={3} />
-          <button type="submit" className="primary-button" disabled={busy || restoring || !question.trim()}>Senden</button>
+          <button type="submit" className="primary-button" disabled={busy || restoring || !question.trim()}>{busy && progress ? 'Wird bearbeitet …' : 'Senden'}</button>
           {progress && <button type="button" className="secondary-button" onClick={() => pending.current?.abort()}>Antwort abbrechen</button>}
         </form>
         {turns.length === 0 && <div className="teams-actions" aria-label="Beispiele">
           {exampleQuestions.map(example => <button type="button" key={example} className="secondary-button"
             onClick={() => setQuestion(example)}>{example}</button>)}
         </div>}
-        {busy && <p role="status">{progress || 'Wird verarbeitet …'}</p>}
-        {restoring && <p role="status">Gesicherte Entwürfe werden geladen …</p>}
         {changeStatus && <p role="status">{changeStatus}</p>}
-        {askError && <p className="teams-error" role="alert">{askError}</p>}
       </> : <p>Bitte im Mandantenportal unter AppSettings Anbieter und Modell konfigurieren.</p>}
       </div>
     </section>
@@ -258,7 +286,8 @@ export function SalesChatWidget({ model, initiallyOpen = false }: { model: Model
         <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-3 2V11.5a10 10 0 0 1 20 0Z" />
         <path d="M7 9h8M7 13h5" />
       </svg>
-      <span>Vertriebschat</span>
+      {working && <span className="sales-chat-spinner" aria-hidden="true" />}
+      <span>{working ? 'Vertriebschat · wird bearbeitet …' : 'Vertriebschat'}</span>
     </button>
   </div>, document.body)
 }

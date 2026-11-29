@@ -1,3 +1,9 @@
+import { useSyncExternalStore } from 'react'
+const testWindow = window as typeof window & { goalSessionVersion?: number; goalRequestCount?: number }
+const subscribeSession = (listener: () => void) => {
+  window.addEventListener('goal-session-refresh', listener)
+  return () => window.removeEventListener('goal-session-refresh', listener)
+}
 const types = [
   { key: 'cold-call', name: 'Kaltakquise-Anruf' },
   { key: 'lead-reactivation-call', name: 'Lead-Reaktivierungsanruf' },
@@ -9,6 +15,8 @@ const context = {
   activeTenantId: 'synthetic', user: { email: 'admin@example.test' },
   activeTenant: { isTenantAdmin: !window.location.search.includes('readonly') },
   authorizedFetch: async (url: string, init?: RequestInit) => {
+    testWindow.goalRequestCount = (testWindow.goalRequestCount ?? 0) + 1
+    if (url.endsWith('/reference-issues')) return Response.json([])
     if (url.endsWith('/types')) return Response.json(types)
     if (url.endsWith('/rules')) return Response.json([...types.map((type, index) => ({ ...type,
       key: ['DEFAULT-COLD-CALL', 'DEFAULT-REACTIVATION', 'USR-pipeline'][index],
@@ -50,7 +58,11 @@ const context = {
         return Response.json(plan)
       }
       const id = init.method === 'PUT' ? url.split('/').pop()! : crypto.randomUUID()
-      const profile = { ...body, id, revision: crypto.randomUUID() }
+      if (body.items.some((item: Record<string, unknown>) => 'sharePercent' in item || 'minutesPerTask' in item || 'priority' in item))
+        return Response.json({ message: 'Hidden legacy planning fields must not be sent by the quantity editor.' }, { status: 400 })
+      // The real read DTO includes historical fields, even though this editor only edits quantities.
+      const profile = { ...body, id, revision: crypto.randomUUID(),
+        items: body.items.map((item: Record<string, unknown>) => ({ ...item, sharePercent: 0, minutesPerTask: 0, priority: 0 })) }
       const index = profiles.findIndex(p => p.id === id)
       if (index >= 0) profiles.splice(index, 1, profile); else profiles.push(profile)
       return Response.json(profile)
@@ -58,4 +70,8 @@ const context = {
     return Response.json(profiles)
   },
 }
-export const useApplicationContext = () => context
+export const useApplicationContext = () => {
+  const version = useSyncExternalStore(subscribeSession, () => testWindow.goalSessionVersion ?? 0)
+  return version === 0 ? context : { ...context, user: { ...context.user, accessToken: `synthetic-token-${version}` },
+    authorizedFetch: (url: string, init?: RequestInit) => context.authorizedFetch(url, init) }
+}

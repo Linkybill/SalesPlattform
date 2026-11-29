@@ -58,12 +58,43 @@ public sealed class CustomerOwnershipService(PlatformTenantDbContextFactory<Sale
         return changed;
     }
 
+    private static async Task ReconcileInternalAsync(SalesPlattformDbContext db, OwnershipMapping[] mappings, DateTimeOffset now, CancellationToken ct)
+    {
+        var definitions = (await db.SalesRuleDefinitions.Where(r => r.AutomationMode == TaskRuleEngine.Mode).ToArrayAsync(ct))
+            .Where(r => TaskRuleEngine.RoutesDirectlyToOwner(TaskRuleEngine.Read(r).Source)).Select(r => r.Code).ToArray();
+        var works = await db.SalesWorkItems.Include(w => w.Relations).Where(w => definitions.Contains(w.SourceRuleCode!)
+            && (w.Status == "open" || w.Status == "scheduled" || w.Status == "snoozed")).ToArrayAsync(ct);
+        var ids = works.Select(w => w.Id).ToArray();
+        var assignments = await db.SalesTaskAssignments.Where(a => ids.Contains(a.WorkItemId)).ToDictionaryAsync(a => a.WorkItemId, ct);
+        var activeOwners = await db.SalesOwners.Where(o => o.IsActive && o.SourceDeletedAt == null).Select(o => o.Id).ToHashSetAsync(ct);
+        foreach (var work in works)
+        {
+            var target = work.Relations.FirstOrDefault(r => r.RelationRole == "primary");
+            if (target is null) continue;
+            if (!assignments.TryGetValue(work.Id, out var assignment)) {
+                assignment = new SalesTaskAssignment { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, WorkItemId = work.Id,
+                    TargetType = target.TargetType, TargetId = target.TargetId, TaskType = work.SourceRuleCode!, RuleCode = work.SourceRuleCode,
+                    RuleScope = "internal", Title = work.Title, AssignedOn = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(now, "Europe/Berlin").DateTime) };
+                db.SalesTaskAssignments.Add(assignment);
+            }
+            var matches = mappings.Where(m => m.OwnerId == work.OwnerId).ToArray();
+            var recipient = work.OwnerId is Guid owner && activeOwners.Contains(owner) && matches.Length == 1
+                && matches[0].MembershipId is Guid member && member != Guid.Empty ? (Guid?)member : null;
+            assignment.MembershipId = recipient;
+            assignment.AssignmentOwnerId = work.OwnerId;
+            assignment.AssignmentIssue = recipient is null ? "Eindeutige CRM-Benutzerzuordnung für interne Prüfaufgabe fehlt" : null;
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
     internal static async Task<int> ReconcileAsync(SalesPlattformDbContext db, OwnershipMapping[] mappings,
         DateTimeOffset now, CancellationToken ct)
     {
+        await CrmImportedTaskService.ReconcileAsync(db, mappings, now, ct);
+        await ReconcileInternalAsync(db, mappings, now, ct);
         var assignments = await (from a in db.SalesTaskAssignments
             join w in db.SalesWorkItems on a.WorkItemId equals w.Id
-            where a.CrmCompletedAt == null && w.CompletedAt == null && w.DismissedAt == null
+            where a.RuleScope != "internal" && a.RuleScope != "crm" && a.CrmCompletedAt == null && w.CompletedAt == null && w.DismissedAt == null
                 && (w.Status == "open" || w.Status == "scheduled" || w.Status == "snoozed")
                 && !(from link in db.IntegrationEntityLinks
                      join activity in db.SalesActivities on link.InternalEntityId equals activity.Id

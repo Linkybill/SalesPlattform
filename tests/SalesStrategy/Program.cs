@@ -190,8 +190,8 @@ foreach (var topic in new[] { "overview", "filters", "task_cases", "distribution
             && knowledge.GetProperty("content").GetString()!.Contains("Erledigen ohne aktualisierten"),
             "Case guidance proposes recurrence and explains CRM update requirements.");
     Check(info.IsError != true && knowledge.GetProperty("topic").GetString() == topic
-        && knowledge.GetProperty("content").GetString()!.Length < 6500
-        && knowledge.GetProperty("version").GetString() == "2026-11-28.4", "Knowledge topic is readable and bounded: " + topic);
+        && knowledge.GetProperty("content").GetString()!.Length < 10000
+        && knowledge.GetProperty("version").GetString() == "2026-11-29.1", "Knowledge topic is readable and bounded: " + topic);
 }
 Check((await mcp.CallToolAsync("sales_model_info", new Dictionary<string, object?> { ["topic"] = "arbitrary-sql" })).IsError == true,
     "Unknown knowledge topics fail explicitly.");
@@ -595,6 +595,11 @@ static async Task CheckRuleOperationsAsync(SalesPlattformDbContext db, HttpClien
     }
 
     var optionResult = await admin.CallToolAsync("sales_rule_options", new Dictionary<string, object?>());
+    var optionText = string.Join("\n", optionResult.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(c => c.Text));
+    using var optionDocument = JsonDocument.Parse(optionText);
+    Check(optionDocument.RootElement.GetProperty("guidance").GetProperty("filters").GetProperty("topic").GetString() == "filters"
+        && optionDocument.RootElement.GetProperty("guidance").GetProperty("taskCases").GetString()!.Contains("lastContact"),
+        "One catalog call supplies filter instructions and recurrence guidance without extra model rounds.");
     Check(optionResult.IsError != true && JsonSerializer.Serialize(optionResult).Contains("pipeline"), "Rule fields and pipeline catalog are discoverable through MCP.");
     Check(JsonSerializer.Serialize(optionResult).Contains("sourceDetails") && JsonSerializer.Serialize(optionResult).Contains("unsupported"),
         "Rule options expose source meanings and unsupported features, not just field names.");

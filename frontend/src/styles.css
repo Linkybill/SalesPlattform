@@ -354,3 +354,7 @@ td a { color: var(--ip-accent, #71d9ec); }
   .content-editor-node { grid-column: auto !important; }
   .customer-map-grid, .customer-map-leaflet { min-height: 300px; height: 300px; }
 }
+
+.worklist-origin { font-size: 13px; overflow-wrap: anywhere; }
+.worklist-origin-link { border: 0; padding: 0; background: transparent; color: var(--ip-accent, #006c9b); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.worklist-origin-link:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }

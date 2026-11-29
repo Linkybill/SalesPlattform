@@ -55,16 +55,24 @@ await Reject<UnauthorizedAccessException>(() => guarded.SaveAsync(null, valid, c
 foreach (var invalid in new[] {
     valid with { Name = " " }, valid with { Name = new string('x', 201) },
     valid with { DailyCapacityMinutes = 0 }, valid with { DailyCapacityMinutes = 1441 },
-    valid with { Items = null! }, valid with { Items = [] },
+    valid with { Items = null! },
     valid with { Items = [null!, ..items.Skip(1)] },
     valid with { Items = [items[0], items[0], ..items.Skip(2)] },
     valid with { Items = [items[0] with { SharePercent = 101 }, ..items.Skip(1)] },
     valid with { Items = [items[0] with { MinutesPerTask = 0 }, ..items.Skip(1)] },
     valid with { Items = [items[0] with { DailyTarget = -1 }, ..items.Skip(1)] },
     valid with { Items = [items[0] with { Priority = 5 }, ..items.Skip(1)] },
-    valid with { Items = items.Select(i => i with { DailyTarget = 0 }).ToArray() },
 }) await Reject<ArgumentException>(() => { TaskGoalProfileService.Validate(invalid); return Task.CompletedTask; });
 TaskGoalProfileDto created;
+await using (var removalDb = Open(Guid.NewGuid()))
+{
+    var profile = await TaskGoalProfileService.SaveToDatabaseAsync(removalDb, null, valid, default);
+    var removed = await TaskGoalProfileService.SaveToDatabaseAsync(removalDb, profile.Id,
+        valid with { Revision = profile.Revision, Items = [] }, default);
+    Check(removed.Items.Length == 0 && !await removalDb.TaskGoalProfileItems.AnyAsync(),
+        "Removing the last filter persists an empty distribution profile without orphaned goals.");
+    Check(await removalDb.TaskGoalProfiles.AnyAsync(p => p.Id == profile.Id), "Removing filters preserves the distribution profile.");
+}
 await using (var db = Open(tenant))
 {
     created = await TaskGoalProfileService.SaveToDatabaseAsync(db, null, valid, default);

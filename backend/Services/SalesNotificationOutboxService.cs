@@ -26,9 +26,12 @@ public sealed class SalesNotificationOutboxService(
         SalesOwner? owner,
         IReadOnlyCollection<string> managementRecipients,
         ISet<string> knownNotificationKeys,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string? audience = null)
     {
-        var recipients = notification.RuleCode switch
+        var recipients = audience == "management" ? managementRecipients.Select(email => (Subject: "sales-management", Email: email)).ToArray()
+            : audience == "owner" ? string.IsNullOrWhiteSpace(owner?.Email) ? [] : new[] { (Subject: $"sales-owner:{owner.Id:D}", Email: owner.Email) }
+            : audience == "none" ? [] : notification.RuleCode switch
         {
             "R-09" when notification.Escalated => managementRecipients
                 .Select(email => (Subject: "sales-management", Email: email))
