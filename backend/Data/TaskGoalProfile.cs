@@ -1,12 +1,43 @@
 namespace SalesPlattform.Backend.Data;
 
+public sealed class SalesTaskRole : SalesEntity
+{
+    public required string Name { get; set; }
+    public required string NormalizedName { get; set; }
+    public Guid Revision { get; set; }
+}
+
+public sealed class SalesTaskEmployeeRole : SalesEntity
+{
+    public Guid MembershipId { get; set; }
+    public Guid RoleId { get; set; }
+    public SalesTaskRole? Role { get; set; }
+}
+
 public sealed class TaskGoalProfile : SalesEntity
 {
+    public Guid? RoleId { get; set; }
+    public SalesTaskRole? Role { get; set; }
     public required string Name { get; set; }
     public int DailyCapacityMinutes { get; set; }
     public Guid Revision { get; set; }
     public string[] Industries { get; set; } = [];
     public ICollection<TaskGoalProfileItem> Items { get; set; } = [];
+}
+
+public sealed class SalesTaskPlanRole : SalesEntity
+{
+    public Guid PlanId { get; set; }
+    public Guid RoleId { get; set; }
+    public SalesTaskGoalPlan? Plan { get; set; }
+    public SalesTaskRole? Role { get; set; }
+}
+
+public sealed class SalesTaskPriorityState : SalesEntity
+{
+    public Guid MembershipId { get; set; }
+    public Guid PlanId { get; set; }
+    public Guid Revision { get; set; }
 }
 
 public sealed class SalesTaskGoalPlan : SalesEntity
@@ -19,6 +50,7 @@ public sealed class SalesTaskGoalPlan : SalesEntity
     public required string Name { get; set; }
     public required string Configuration { get; set; }
     public Guid[] Audience { get; set; } = [];
+    public ICollection<SalesTaskPlanRole> Roles { get; set; } = [];
 }
 
 public sealed class SalesTaskAssignment : SalesEntity

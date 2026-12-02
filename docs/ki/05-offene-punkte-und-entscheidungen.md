@@ -1,5 +1,13 @@
 # Offene Punkte, Entscheidungen und Status
 
+## Offen zum 02.12.2026: Vollständige Zuweisungshistorie
+
+Der Benutzer hat angesprochen, dass pro Aufgabe nachvollziehbar sein muss, wodurch sie verteilt wurde. Diskutierter Vorschlag, noch nicht implementiert: Aufgabenherkunft (erzeugender Filter) von Zuweisungsherkunft trennen. Jede Zuweisung bekommt Quellenart, Quellen-ID und Revision, damalige Rolle, Empfänger, Beginn und Ende sowie Entzugsgrund. Rückgabe in den Pool beendet eine historische Zuweisung; spätere Verteilung erzeugt einen neuen Historieneintrag, ohne frühere Einträge zu verlieren.
+
+Ist-Stand: SalesTaskAssignment hält RuleCode/PlanId, Mitglied und Datum. PlanId bezeichnet je nach Weg Profil oder Ziel und enthält keine explizite Quellenart/-Revision. priority-period-unassigned protokolliert alte Zuweisungs-ID, Mitarbeiter, alten Plan, Zuweisungstag und neuen Zeitraumstand/Grund. Die Revision darin ist die neue Zeitraumrevision, kein Snapshot der früheren Zuweisungsgrundlage. Die alte Zuweisungszeile wird entfernt. SalesTaskPriorityState dient der einmaligen Anwendung pro Mitglied/Planrevision, nicht als Zuweisungshistorie.
+
+Nächster fachlicher Ausbau: Historienmodell und Anzeige festlegen, automatische und manuelle Zuweisungen sowie CRM-Zuständigkeit berücksichtigen; unbekannte Altherkunft ausdrücklich als unbekannt führen. Dieser Dokumentations-/Pushauftrag implementiert den Vorschlag nicht. Die rollenbezogene Zeitraum-Neuverteilung selbst ist bereits umgesetzt. Deployment bleibt separat.
+
 ## Kontextabgleich 30.11.2026
 
 Lokal umgesetzt: „Aufgabenstatus und Zuständigkeiten abgleichen“, fester Fünf-Minuten-Takt mit stündlichem Sicherheitsabgleich. CRM-Crawl bleibt ergänzend zu Hooks; gewünschte Mandanteneinstellung vier Stunden, Code-Default unverändert.
@@ -1482,3 +1490,19 @@ Laufende Chat-Aufträge erhalten einen dauerhaft sichtbaren Ladeindikator direkt
 unter dem Chatkopf, mit aktuellem Arbeitsschritt und verstrichener Zeit. Auch
 minimiert bleibt die Aktivität sichtbar. Keine erfundene Prozentanzeige; längere
 Wartezeiten erhalten einen Hinweis. Auf Benutzerwunsch kein Build und kein Deployment.
+
+## 30.11.2026: Aufgabenrollen und vererbte Profile
+
+Umsetzungsentscheidung: Mitarbeiter und Profile erhalten jeweils eine optionale fachliche Aufgabenrolle (keine Berechtigungsrolle). Alle Profile derselben Rolle wirken dynamisch; Tagesmengen mehrerer Profile addieren sich, Branchen bleiben je Profil erhalten. Persönliche Ziele ersetzen die gesamte Rollenvererbung, auch mit Nullmengen; Zurücksetzen aktiviert sie wieder. Bestehende Zeitraumziele behalten Vorrang. Bestehende Zuweisungen bleiben erhalten. Rollen werden tenantgebunden durch Admins gepflegt.
+
+## 30.11.2026: Zentrale Aufgabenrollen
+
+Benutzerkorrektur: Rollen werden als eigene mandantenbezogene Liste gepflegt und ausschließlich per ID an Mitarbeitern und Profilen referenziert. Namen sind keine Zuordnungsschlüssel mehr. Bestehende Namen werden bei Migration zusammengeführt; Umbenennen erhält Zuordnungen. Verwendete Rollen können nicht gelöscht werden.
+
+## 01.12.2026: Profilwerte als Obergrenzen
+
+Beauftragte Änderung betrifft ausschließlich automatische Verteilung vorhandener Filteraufgaben. DailyTarget begrenzt neue Zuweisungen pro Berliner Tag und gleichzeitig offene Aufgaben je Mitarbeiter/Filter. Offene Altaufgaben zählen mit; heutige Abschlüsse geben kein neues Tageskontingent frei. Mehrere wirksame Profile mit gleichem Filter teilen die niedrigste Grenze, Branchenzugang ist die Vereinigung ihrer Branchen. Plan-/Profilwechsel setzt Zähler nicht zurück. Persönliche und Zeitraumüberschreibungen behalten Vorrang. Keine neuen Auslöser, Eskalationen oder Änderung der CRM-Bestandskundenzuständigkeit.
+
+## 01.12.2026: Zeitraumziele mit Rollen und Neuverteilung
+
+Benutzerentscheidung: Zeitraumziele referenzieren zentrale Rollen. Bei Aktivierung bzw. Änderung werden offene verteilbare Filteraufgaben der betroffenen Mitarbeiter in den Pool zurückgegeben und nach dem Zeitraumziel neu verteilt. Keine Aufgabe löschen/abschließen. CRM-gebundene Bestandskundenaufgaben und CRM-Importaufgaben bleiben ausgenommen. Einmalige Anwendung je Mitglied/Planrevision; neue Rollenmitglieder werden nachgezogen. Bei Austritt/Ende Rückkehr zur normalen Verteilung. Überlappende Zeiträume nur für getrennte Rollen.

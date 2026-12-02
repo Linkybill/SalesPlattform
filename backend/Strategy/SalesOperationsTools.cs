@@ -32,7 +32,7 @@ internal sealed partial class SalesOperationsTools(IHttpContextAccessor accessor
     private const string UserTasksInfo = "Listet Aufgaben eines aktiven Sales-Benutzers. Nutze entweder userId aus sales_find_users oder direkt firstName und lastName. Bei mehreren Benutzern wird die Auswahl zurückgegeben.";
     private const string PlanOptionsInfo = "Liefert heutiges Datum in Europe/Berlin sowie Filtercodes, Anzeigenamen und Branchen für Verteilregeln. taskTypes.key ist der stabile Filtercode für goals.taskType.";
     private const string AssignmentInfo = "Bereitet die Zuweisung konkret ausgewählter Aufgaben an einen aktiven Sales-Benutzer vor. Erst eine Bestätigung speichert die Änderung.";
-    private const string DailyPlanInfo = "Bereitet ein mandantenweites Tagesprofil für heute vor. In goals.taskType den Filtercode aus sales_daily_plan_options und eine Tagesmenge je ausgewähltem Aufgabenfilter angeben. Verteilt bereits durch aktive Filter erzeugte Aufgaben; die Erzeugung ist unabhängig von diesen Mengen. Erst eine Bestätigung speichert das Profil.";
+    private const string DailyPlanInfo = "Bereitet ein vorrangiges Tagesziel für heute für die ausgewählten roleIds aus sales_daily_plan_options vor. Offene verteilbare Filteraufgaben dieser Rollenmitglieder gehen zurück in den Pool und werden neu verteilt. In goals.taskType den Filtercode aus sales_daily_plan_options und eine Tagesmenge je ausgewähltem Aufgabenfilter angeben. Verteilt bereits durch aktive Filter erzeugte Aufgaben; die Erzeugung ist unabhängig von diesen Mengen. Erst eine Bestätigung speichert das Profil.";
     private readonly ITimeLimitedDataProtector approvals = dataProtection.CreateProtector("sales-chat-approval-v1").ToTimeLimitedDataProtector();
     private HttpContext Http => accessor.HttpContext is { } http && SalesStrategyEndpoints.HasVerifiedTenant(http)
         ? http : throw new UnauthorizedAccessException();
@@ -48,13 +48,13 @@ internal sealed partial class SalesOperationsTools(IHttpContextAccessor accessor
         AIFunctionFactory.Create(OptionsAsync, PlanOptions, PlanOptionsInfo),
         AIFunctionFactory.Create(async (Guid[] workItemIds, Guid recipientId, CancellationToken ct) =>
             await Capture(changes, await PrepareAssignmentAsync(workItemIds, recipientId, ct)), Assignment, AssignmentInfo),
-        AIFunctionFactory.Create(async (string name, DailyTaskGoal[] goals, string[]? industries, CancellationToken ct) =>
-            await Capture(changes, await PrepareDailyPlanAsync(name, goals, industries, ct)), DailyPlan, DailyPlanInfo),
+        AIFunctionFactory.Create(async (string name, DailyTaskGoal[] goals, string[]? industries, Guid[] roleIds, CancellationToken ct) =>
+            await Capture(changes, await PrepareDailyPlanAsync(name, goals, industries, ct, roleIds)), DailyPlan, DailyPlanInfo),
         .. AsRuleTools(changes),
         AIFunctionFactory.Create(ListDistributionRulesAsync, "sales_list_distribution_rules", "Listet wiederverwendbare Verteilregeln mit Revision, stabilen Filtercodes und Aufgabenanzahl je Filter. Keine Schreibwirkung."),
         AIFunctionFactory.Create(async (string name, DailyTaskGoal[] filters, CancellationToken ct, Guid? id = null, Guid? revision = null) =>
             await Capture(changes, await PrepareDistributionRuleAsync(name, filters, ct, id, revision)), "sales_prepare_distribution_rule",
-            "Bereitet eine wiederverwendbare Verteilregel vor: Name und filters mit taskType=Filtercode aus sales_daily_plan_options und dailyTarget=Aufgabenanzahl pro Tag. Ändern mit id/revision aus sales_list_distribution_rules. Erst Bestätigung speichert. Keine Aufgaben erzeugen und keine Mitarbeiter- oder Zeitraumzuweisung vornehmen.")
+            "Bereitet eine wiederverwendbare Verteilregel vor: Name und filters mit taskType=Filtercode aus sales_daily_plan_options und dailyTarget=Obergrenze für neue Zuweisungen pro Tag und gleichzeitig offene Aufgaben. Ändern mit id/revision aus sales_list_distribution_rules. Erst Bestätigung speichert. Keine Aufgaben erzeugen und keine Mitarbeiter- oder Zeitraumzuweisung vornehmen.")
     ];
 
     internal void SetQuestion(string question) => drafts.Question = question;
@@ -123,7 +123,7 @@ internal sealed partial class SalesOperationsTools(IHttpContextAccessor accessor
     {
         await teams.UsersAsync(User, cancellationToken);
         return new { today = SalesTaskPlanningService.LocalDay(DateTimeOffset.UtcNow), taskTypes = await profiles.RulesAsync(cancellationToken),
-            industries = await profiles.IndustriesAsync(cancellationToken) };
+            industries = await profiles.IndustriesAsync(cancellationToken), roles = await planning.ListRolesAsync(cancellationToken) };
     }
 
     [McpServerTool(Name = Assignment, ReadOnly = true, UseStructuredContent = true), Description(AssignmentInfo)]
@@ -144,7 +144,7 @@ internal sealed partial class SalesOperationsTools(IHttpContextAccessor accessor
 
     [McpServerTool(Name = DailyPlan, ReadOnly = true, UseStructuredContent = true), Description(DailyPlanInfo)]
     public async Task<SalesPreparedChange> PrepareDailyPlanAsync(string name, DailyTaskGoal[] goals, string[]? industries,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Guid[]? roleIds = null)
     {
         await teams.UsersAsync(User, cancellationToken);
         name = name?.Trim() ?? "";
@@ -163,9 +163,13 @@ internal sealed partial class SalesOperationsTools(IHttpContextAccessor accessor
                 throw new McpException("Mindestens eine Branche ist unbekannt. Bitte die verfügbaren Branchen abfragen.");
         }
         var today = SalesTaskPlanningService.LocalDay(DateTimeOffset.UtcNow);
-        var plan = new SaveSalesTaskPlan(name, goals, normalized, null, today, today);
+        var roles = await planning.ListRolesAsync(cancellationToken);
+        if (roleIds is not { Length: > 0 } || roleIds.Distinct().Count() != roleIds.Length || roleIds.Any(id => !roles.Any(r => r.Id == id)))
+            throw new McpException("Bitte die IDs der betroffenen Aufgabenrollen angeben.");
+        var plan = new SaveSalesTaskPlan(name, goals, normalized, null, today, today, RoleIds: roleIds);
         var details = goals.Select(goal =>
-            $"{options.Single(o => o.Key == goal.TaskType).Name}: {goal.DailyTarget} pro Person").Prepend($"{name} · {today:dd.MM.yyyy} · gesamter Mandant")
+            $"{options.Single(o => o.Key == goal.TaskType).Name}: {goal.DailyTarget} pro Person").Prepend($"{name} · {today:dd.MM.yyyy} · Rollen: {string.Join(", ", roles.Where(r => roleIds.Contains(r.Id)).Select(r => r.Name))}")
+            .Append("Offene verteilbare Filteraufgaben der Rollenmitglieder gehen zurück in den Pool und werden vorrangig neu verteilt.")
             .Append(normalized.Length == 0 ? "Branchen: alle" : $"Branchen: {string.Join(", ", normalized)}").ToArray();
         return Prepare("Tagesprofil erstellen", details, new Change(CurrentTenant(), Subject(), null, null, plan));
     }
@@ -225,7 +229,7 @@ internal sealed partial class SalesOperationsTools(IHttpContextAccessor accessor
     }
 
     [McpServerTool(Name = "sales_prepare_distribution_rule", ReadOnly = true, UseStructuredContent = true),
-     Description("Bereitet eine Verteilregel mit Name und Mengen je Filtercode vor. filters: taskType=Filtercode, dailyTarget=Anzahl. Für Änderungen id und revision laden. Erst Bestätigung speichert; keine Zuweisung und keine Aufgabenerzeugung.")]
+     Description("Bereitet eine Verteilregel mit Name und Mengen je Filtercode vor. filters: taskType=Filtercode, dailyTarget=Obergrenze für neue Zuweisungen pro Tag und gleichzeitig offene Aufgaben. Für Änderungen id und revision laden. Erst Bestätigung speichert; keine Zuweisung und keine Aufgabenerzeugung.")]
     public async Task<SalesPreparedChange> PrepareDistributionRuleAsync(string name, DailyTaskGoal[] filters,
         CancellationToken cancellationToken, Guid? id = null, Guid? revision = null)
     {
@@ -235,13 +239,13 @@ internal sealed partial class SalesOperationsTools(IHttpContextAccessor accessor
             ?? throw new McpException("Verteilregel nicht gefunden.");
         if (existing is not null && existing.Revision != revision) throw new McpException("Die Verteilregel wurde geändert. Bitte erneut laden.");
         var input = new SaveTaskGoalProfileRequest(name, null,
-            filters?.Select(f => new TaskGoalItemDto(f.TaskType, null, null, f.DailyTarget, null)).ToArray()!, revision, existing?.Industries ?? []);
+            filters?.Select(f => new TaskGoalItemDto(f.TaskType, null, null, f.DailyTarget, null)).ToArray()!, revision, existing?.Industries ?? [], existing?.RoleId);
         TaskGoalProfileService.Validate(input);
         var catalog = await profiles.RulesAsync(cancellationToken);
         if (input.Items.Any(i => !catalog.Any(c => c.Key == i.TaskType))) throw new McpException("Nur vorhandene Akquise-Aufgabenfilter aus sales_daily_plan_options verwenden.");
         return Prepare(id is null ? "Verteilregel anlegen" : "Verteilregel bearbeiten",
-            [name, .. input.Items.Select(i => $"{catalog.Single(c => c.Key == i.TaskType).Name}: {i.DailyTarget} Aufgaben pro Tag"),
-                "Speichert eine Vorlage. Aufgaben entstehen unabhängig davon durch aktive Filter. Mitarbeiter- oder Zeitraumzuweisungen werden nicht geändert."],
+            [name, .. input.Items.Select(i => $"{catalog.Single(c => c.Key == i.TaskType).Name}: maximal {i.DailyTarget} neue Aufgaben pro Tag und gleichzeitig offen"),
+                "Speichert das Profil. Bei gesetzter Aufgabenrolle gelten die geänderten Mengen für alle Mitarbeiter, die dieses Profil erben. Persönliche und Zeitraumziele behalten Vorrang."],
             new Change(CurrentTenant(), Subject(), null, null, null, Distribution: new(id, input, id is null ? Guid.NewGuid() : null)));
     }
 

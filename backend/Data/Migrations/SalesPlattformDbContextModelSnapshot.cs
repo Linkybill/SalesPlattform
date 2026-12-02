@@ -279,9 +279,6 @@ namespace SalesPlattform.Backend.Data.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
 
-                    b.Property<DateTimeOffset?>("TaskResetDeletedAt")
-                        .HasColumnType("timestamp with time zone");
-
                     b.Property<string>("LastOutboundTaskProjectionJson")
                         .HasColumnType("jsonb");
 
@@ -294,6 +291,9 @@ namespace SalesPlattform.Backend.Data.Migrations
                         .HasColumnType("character varying(50)");
 
                     b.Property<DateTimeOffset?>("SourceDeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("TaskResetDeletedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("TenantId")
@@ -1176,9 +1176,6 @@ namespace SalesPlattform.Backend.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<string>("Description").HasColumnType("text");
-                    b.Property<DateTimeOffset?>("TaskDueAt").HasColumnType("timestamp with time zone");
-
                     b.Property<string>("ActivityType")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1198,6 +1195,9 @@ namespace SalesPlattform.Backend.Data.Migrations
 
                     b.Property<bool?>("CountsAsConversation")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text");
 
                     b.Property<string>("Direction")
                         .HasMaxLength(50)
@@ -1234,6 +1234,9 @@ namespace SalesPlattform.Backend.Data.Migrations
                     b.Property<string>("Subject")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("TaskDueAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
@@ -3846,6 +3849,31 @@ namespace SalesPlattform.Backend.Data.Migrations
                     b.ToTable("sales_task_assignments", (string)null);
                 });
 
+            modelBuilder.Entity("SalesPlattform.Backend.Data.SalesTaskEmployeeRole", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MembershipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "MembershipId")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "RoleId");
+
+                    b.ToTable("sales_task_employee_roles", (string)null);
+                });
+
             modelBuilder.Entity("SalesPlattform.Backend.Data.SalesTaskGoalPlan", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3891,6 +3919,88 @@ namespace SalesPlattform.Backend.Data.Migrations
                     b.HasIndex("TenantId", "StartsOn", "EndsOn");
 
                     b.ToTable("sales_task_goal_plans", (string)null);
+                });
+
+            modelBuilder.Entity("SalesPlattform.Backend.Data.SalesTaskPlanRole", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "RoleId");
+
+                    b.HasIndex("TenantId", "PlanId", "RoleId")
+                        .IsUnique();
+
+                    b.ToTable("sales_task_plan_roles", (string)null);
+                });
+
+            modelBuilder.Entity("SalesPlattform.Backend.Data.SalesTaskPriorityState", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MembershipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Revision")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "MembershipId")
+                        .IsUnique();
+
+                    b.ToTable("sales_task_priority_states", (string)null);
+                });
+
+            modelBuilder.Entity("SalesPlattform.Backend.Data.SalesTaskRole", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("sales_task_roles", (string)null);
                 });
 
             modelBuilder.Entity("SalesPlattform.Backend.Data.SalesTeam", b =>
@@ -4080,6 +4190,11 @@ namespace SalesPlattform.Backend.Data.Migrations
                     b.Property<bool>("HasGenerationSnapshot")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<Guid?>("OwnerId")
                         .HasColumnType("uuid");
 
@@ -4102,23 +4217,18 @@ namespace SalesPlattform.Backend.Data.Migrations
                     b.Property<DateTimeOffset?>("SnoozedUntil")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("Origin")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.Property<Guid?>("SourceRuleDefinitionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int?>("SourceRuleVersion")
-                        .HasColumnType("integer");
-
                     b.Property<string>("SourceRuleCode")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<Guid?>("SourceRuleDefinitionId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("SourceRuleRunId")
                         .HasColumnType("uuid");
+
+                    b.Property<int?>("SourceRuleVersion")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -4304,12 +4414,17 @@ namespace SalesPlattform.Backend.Data.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("RoleId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId", "Name");
+
+                    b.HasIndex("TenantId", "RoleId");
 
                     b.ToTable("sales_task_goal_profiles", (string)null);
                 });
@@ -5097,6 +5212,39 @@ namespace SalesPlattform.Backend.Data.Migrations
                     b.Navigation("FiscalYear");
                 });
 
+            modelBuilder.Entity("SalesPlattform.Backend.Data.SalesTaskEmployeeRole", b =>
+                {
+                    b.HasOne("SalesPlattform.Backend.Data.SalesTaskRole", "Role")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "RoleId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Role");
+                });
+
+            modelBuilder.Entity("SalesPlattform.Backend.Data.SalesTaskPlanRole", b =>
+                {
+                    b.HasOne("SalesPlattform.Backend.Data.SalesTaskGoalPlan", "Plan")
+                        .WithMany("Roles")
+                        .HasForeignKey("TenantId", "PlanId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SalesPlattform.Backend.Data.SalesTaskRole", "Role")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "RoleId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Plan");
+
+                    b.Navigation("Role");
+                });
+
             modelBuilder.Entity("SalesPlattform.Backend.Data.SalesTeamMember", b =>
                 {
                     b.HasOne("SalesPlattform.Backend.Data.SalesOwner", "Owner")
@@ -5176,6 +5324,17 @@ namespace SalesPlattform.Backend.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Calendar");
+                });
+
+            modelBuilder.Entity("SalesPlattform.Backend.Data.TaskGoalProfile", b =>
+                {
+                    b.HasOne("SalesPlattform.Backend.Data.SalesTaskRole", "Role")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "RoleId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Role");
                 });
 
             modelBuilder.Entity("SalesPlattform.Backend.Data.TaskGoalProfileItem", b =>
@@ -5343,6 +5502,11 @@ namespace SalesPlattform.Backend.Data.Migrations
             modelBuilder.Entity("SalesPlattform.Backend.Data.SalesTargetPeriod", b =>
                 {
                     b.Navigation("Targets");
+                });
+
+            modelBuilder.Entity("SalesPlattform.Backend.Data.SalesTaskGoalPlan", b =>
+                {
+                    b.Navigation("Roles");
                 });
 
             modelBuilder.Entity("SalesPlattform.Backend.Data.SalesTeam", b =>

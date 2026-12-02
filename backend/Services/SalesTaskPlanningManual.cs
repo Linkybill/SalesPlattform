@@ -86,10 +86,8 @@ public sealed partial class SalesTaskPlanningService
         if (!matches.Select(m => m.Task).SequenceEqual(expected))
             throw new SalesTaskPlanConflictException("Die Aufgaben wurden inzwischen geändert. Bitte erstelle einen neuen Vorschlag.");
         var addedTargets = new HashSet<(string, Guid)>();
-        var plan = await db.SalesTaskGoalPlans.Where(p => p.MembershipId == recipient ||
-                (p.MembershipId == null && p.DeactivatedAt == null && p.StartsOn <= today && p.EndsOn >= today
-                    && p.Audience.Contains(recipient)))
-            .OrderBy(p => p.MembershipId != null).Select(p => p.Id).FirstOrDefaultAsync(ct);
+        var plan = (await RecipientsAsync(db, today, ct)).Where(r => r.Member == recipient)
+            .OrderByDescending(r => r.Priority).ThenBy(r => r.Plan).Select(r => r.Plan).FirstOrDefault();
         var changed = 0;
         foreach (var match in matches)
         {

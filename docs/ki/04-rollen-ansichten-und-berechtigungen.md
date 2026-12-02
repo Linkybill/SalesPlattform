@@ -1,5 +1,41 @@
 # Rollen, Ansichten und Berechtigungen
 
+## Abgleich 02.12.2026: Herkunft je Zuweisung bleibt offen
+
+Zentrale Rollenliste und Zuordnung per ID an Mitarbeitern, Profilen sowie Zeitraumzielen sind implementiert. Die Rollenwahl am Zeitraumziel steuert Priorität und einmalige Rückgabe in den Pool. Neu besprochen, noch nicht umgesetzt: pro Zuweisung explizite Quellenart (Rollenprofil/persönliches Ziel/Zeitraumziel/manuell/CRM), Quellen-ID und damalige Revision, damalige Rolle sowie Beginn/Ende und Grund. Aktuell existieren Filtercode, PlanId und Entzugsereignisse; die alte Zuweisungszeile wird beim Zeitraum-Entzug entfernt. Eine vollständige historische Anzeige ist daher nicht vorhanden.
+
+## 01.12.2026: Zeitraumpriorität nach Rollen mit Rückgabe in den Pool
+
+Zeitraumziele benötigen mindestens eine zentrale Aufgabenrolle. SalesTaskPlanRole referenziert Plan und Rolle über tenantgebundene Fremdschlüssel; Rollen mit Zeitraumverwendung sind löschgeschützt. Aktuelle Mitarbeiterrollen bestimmen die Empfänger dynamisch. Überlappende aktive Zeiträume sind für dieselbe Rolle verboten, für getrennte Rollen erlaubt. Alte Ziele ohne Rollen behalten ihren gespeicherten Empfängerkreis bis zur Bearbeitung; keine automatische globale Umdeutung.
+
+Beim nächsten Verteilungsjob nach Beginn oder Änderung gehen alle offenen verteilbaren Filteraufgaben der betroffenen Mitglieder zurück in den Pool: Die Zuweisung wird entfernt, die Aufgabe bleibt mit Inhalt und Verlauf erhalten. Ein Ereignis protokolliert alte Zuweisung, Mitarbeiter, Plan und Anlass. Ausgenommen bleiben CRM-Importaufgaben, CRM-gebundene Kundenaufgaben und abgeschlossene Aufgaben. Auch bisher passende offene Filteraufgaben werden neu verteilt. Tagesabschlüsse bleiben bei der Grenzberechnung erhalten.
+
+SalesTaskPriorityState speichert je Mitglied die angewandte Planrevision. Unveränderte Fünf-Minuten-Läufe entziehen Aufgaben nicht erneut. Änderungen des Zeitraumziels und neue Rollenmitglieder werden nachgezogen. Bei Austritt aus der Zielrolle, Deaktivierung oder nach dem inklusiven Enddatum wird ebenfalls einmal in den Pool zurückgegeben und nach den dann wirksamen Vorgaben verteilt. Mitarbeiter außerhalb der betroffenen Rollen bleiben unverändert. Bei knappen Aufgaben erhalten Zeitraumempfänger Vorrang vor normalen Profil-/Benutzerempfängern. Filter erzeugen Aufgaben weiterhin unabhängig; keine Eskalationen oder neuen Aufgabenauslöser.
+
+Oberfläche: Rollenauswahl am Zeitraumziel, betroffene Rollen in der Historie und Hinweis auf Neuverteilung. KI-Tageszielwerkzeuge liefern Rollenoptionen, verlangen Rollen-IDs und nennen den Entzug im Vorschlag. Das Speichern ist lokal; Wirkung ab nächstem Verteilungslauf. Backendmutationen und Job teilen die bestehende Planungssperre.
+
+## 01.12.2026: Obergrenzen statt additiver Tagesmengen (lokal)
+
+Die automatische Verteilung nutzt den vorhandenen Wert DailyTarget je Mitarbeiter/Filter sowohl als Maximum neuer Zuweisungen am Berliner Kalendertag als auch als Maximum gleichzeitig offener Aufgaben. Verfügbar = Obergrenze minus Maximum aus heute zugewiesen und aktuell offen. Heutige abgeschlossene Aufgaben verbrauchen weiterhin das Tageskontingent; offene/scheduled/snoozed Aufgaben aus Vortagen verbrauchen offene Kapazität. Regelaufgaben folgen dem lokalen Status, nicht einem veralteten CRM-Abschlussflag. Ein niedrigeres Limit entfernt keine vorhandenen Aufgaben.
+
+Mehrere wirksame Profile mit demselben Filter teilen die niedrigste Obergrenze statt Mengen zu addieren; mindestens ein zugehöriger Branchenfilter muss passen. Null in einem überlappenden Profil sperrt diesen Filter. Zähler beziehen sich auf Mitarbeiter und Filter, unabhängig vom ursprünglichen Profil/Plan. Rollen-/Profilwechsel und persönliche Überschreibungen setzen diese Zähler nicht zurück. Zeitraumziele und persönliche Überschreibungen behalten ihre bisherige Priorität und folgen derselben Grenzberechnung. Unterschiedliche Filter haben unabhängige Grenzen; keine neue globale Grenze oder neue Konfigurationsfelder.
+
+Unter geeigneten Mitarbeitern wird je Filter die geringste relative Auslastung bevorzugt, danach die heutige Zuweisungszahl. Neue Zuweisungen aktualisieren beide Zähler sofort. Filtererzeugung, Priorität und CRM-geführte Bestandskundenzuweisung bleiben erhalten. Keine Eskalationen, zusätzlichen Auslöser oder automatische Änderung von CRM-Besitzern. Manuelle administrative Zuweisungen bleiben ausdrücklich manuell; ihr Bestand zählt beim nächsten automatischen Lauf mit, sofern dem Filter zuordenbar.
+
+## 30.11.2026: Zentral definierte Rollen mit Referenzen
+
+Aufgabenrollen werden in sales_task_roles (Id, TenantId, Name, NormalizedName, Revision) gepflegt. Pro Mandant eindeutige Namen ohne Berücksichtigung der Groß-/Kleinschreibung. Profile und Mitarbeiter speichern RoleId statt Namen; zusammengesetzte Fremdschlüssel mit TenantId erzwingen Mandantentrennung. Umbenennen ändert keine Zuordnung. Verwendete Rollen können weder über die API noch direkt per Datenbank gelöscht werden.
+
+UI: Verteilregeln → Aufgabenrollen zum Anlegen/Umbenennen/Löschen. Auswahlfelder in Profilen und unter Mitarbeiterrollen und persönliche Ziele. Keine freie Rolleneingabe bei Zuordnungen. GET /api/sales-tasks/roles liefert die Liste; POST/PUT/DELETE verlangen Tenant-Administration. Mutation nutzt die Planungssperre, Umbenennen eine Revision. Profil-API verwendet RoleId (null = keine Rolle); die frühere Freitext-Role-Schreibsemantik ist ersetzt. Role im Read-DTO ist nur der aktuelle Anzeigename. Persönliche Overrides, Zeitraumvorrang und dynamische Verteilung bleiben erhalten.
+
+## 30.11.2026: Aufgabenrollen und persönliche Überschreibungen
+
+Die Aufgabenrolle ist eine frei benennbare fachliche Zuordnung, keine Identity-/Berechtigungsrolle. Pro Mitarbeiter und Profil ist eine optionale Rolle möglich (maximal 100 Zeichen, getrimmt, Vergleich ohne Groß-/Kleinschreibung). Profile ohne Rolle bleiben Vorlagen. Alle Profile einer passenden Rolle werden bei jedem Verteilungslauf neu gelesen. Gleiche Filter in mehreren Profilen haben additive Tagesmengen und behalten je Profil ihren Branchenfilter. Bereits am selben Tag über das jeweilige Profil zugewiesene Aufgaben zählen zur Profilmenge.
+
+Wirksame Vorgaben werden für Verteilung, Mitarbeiterübersicht und eigene Regel-Navigation gemeinsam aufgelöst: Zeitraumziel vor persönlichen Zielen vor Rollenprofilen. Ein persönlicher Plan ersetzt alle Rollenprofile, auch wenn sämtliche Mengen null sind. „Rollenprofile verwenden“ entfernt nur den persönlichen Plan; bestehende Aufgaben bleiben erhalten. Rollenwechsel und Profiländerungen wirken auf künftige Verteilungsläufe.
+
+Adminoberfläche zeigt Rollen an Profilen und Mitarbeitern sowie wirksame Vorgaben mit Herkunft. PUT /api/sales-tasks/employees/{memberId}/role und DELETE /api/sales-tasks/employees/{memberId} prüfen Tenant-Administration und aktuelle Sales-Mitgliedschaft. Daten und Planungssperre bleiben tenantgebunden. Profil-API: ausgelassenes/null Role-Feld erhält eine bestehende Rolle für ältere Clients; leerer String entfernt sie. KI-Profilbearbeitung erhält die Rolle und beschreibt die Wirkung auf erbende Mitarbeiter.
+
 ## Kontextabgleich 30.11.2026
 
 Der Aufgabenabgleich verarbeitet auch den importierten Erledigt-Status von CRM-Aufgaben ohne Regelbezug. CRM-Abschlüsse von Regelaufgaben steuern deren lokalen Lebenszyklus nicht; Sales bleibt führend. Admin-Reset und Defaultwiederherstellung sind getrennte ausdrücklich ausgelöste Aktionen. Der normale Abgleich löscht keine Aufgabenhistorie. Der nachfolgende Eintrag beschreibt den neuen Namen und Fünf-Minuten-Takt.

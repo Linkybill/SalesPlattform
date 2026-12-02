@@ -8,8 +8,8 @@ namespace SalesPlattform.Backend.Services;
 
 public sealed record TaskGoalType(string Key, string Name, string? Description = null);
 public sealed record TaskGoalItemDto(string TaskType, int? SharePercent, int? MinutesPerTask, int DailyTarget, int? Priority);
-public sealed record SaveTaskGoalProfileRequest(string Name, int? DailyCapacityMinutes, TaskGoalItemDto[] Items, Guid? Revision, string[]? Industries = null);
-public sealed record TaskGoalProfileDto(Guid Id, string Name, int DailyCapacityMinutes, Guid Revision, TaskGoalItemDto[] Items, string[] Industries);
+public sealed record SaveTaskGoalProfileRequest(string Name, int? DailyCapacityMinutes, TaskGoalItemDto[] Items, Guid? Revision, string[]? Industries = null, Guid? RoleId = null);
+public sealed record TaskGoalProfileDto(Guid Id, string Name, int DailyCapacityMinutes, Guid Revision, TaskGoalItemDto[] Items, string[] Industries, string? Role = null, Guid? RoleId = null);
 public sealed class TaskGoalProfileConflictException : Exception;
 
 public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesPlattformDbContext> factory,
@@ -24,7 +24,7 @@ public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesP
     public async Task<TaskGoalProfileDto[]> ListAsync(CancellationToken ct)
     {
         await using var session = await factory.OpenReadOnlyAsync(ct);
-        var profiles = await session.Context.TaskGoalProfiles.AsNoTracking().Include(p => p.Items)
+        var profiles = await session.Context.TaskGoalProfiles.AsNoTracking().Include(p => p.Items).Include(p => p.Role)
             .OrderBy(p => p.Name).ThenBy(p => p.Id).ToArrayAsync(ct);
         return profiles.Select(Describe).ToArray();
     }
@@ -83,8 +83,16 @@ public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesP
         return saved;
     }
 
+    public static string? NormalizeRole(string? value)
+    {
+        var role = value?.Trim();
+        if (role?.Length > 100) throw new ArgumentException("Die Aufgabenrolle darf höchstens 100 Zeichen enthalten.");
+        return string.IsNullOrEmpty(role) ? null : role;
+    }
+
     public static void Validate(SaveTaskGoalProfileRequest request)
     {
+
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 200)
             throw new ArgumentException("Bitte einen Profilnamen mit 1 bis 200 Zeichen eingeben.");
         if (request.DailyCapacityMinutes is < 1 or > 1440)
@@ -107,7 +115,7 @@ public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesP
         TaskGoalProfile profile;
         if (id is { } profileId)
         {
-            profile = await db.TaskGoalProfiles.Include(p => p.Items).SingleOrDefaultAsync(p => p.Id == profileId, ct)
+            profile = await db.TaskGoalProfiles.Include(p => p.Items).Include(p => p.Role).SingleOrDefaultAsync(p => p.Id == profileId, ct)
                 ?? throw new KeyNotFoundException();
             if (request.Revision is null || request.Revision != profile.Revision) throw new TaskGoalProfileConflictException();
         }
@@ -119,6 +127,9 @@ public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesP
             profile = new TaskGoalProfile { Id = newId, TenantId = db.CurrentTenantId, Name = request.Name.Trim() };
             db.TaskGoalProfiles.Add(profile);
         }
+        await SalesTaskRoleCatalog.RequireRoleAsync(db, request.RoleId, ct);
+        profile.RoleId = request.RoleId;
+        profile.Role = request.RoleId is Guid roleId ? await db.SalesTaskRoles.SingleAsync(r => r.Id == roleId, ct) : null;
         profile.Name = request.Name.Trim();
         if (request.Industries is not null) profile.Industries = NormalizeIndustries(request.Industries);
         if (request.DailyCapacityMinutes is int capacity) profile.DailyCapacityMinutes = capacity;
@@ -149,5 +160,5 @@ public sealed class TaskGoalProfileService(PlatformTenantDbContextFactory<SalesP
 
     private static TaskGoalProfileDto Describe(TaskGoalProfile p) => new(p.Id, p.Name, p.DailyCapacityMinutes, p.Revision,
         p.Items.Select(i => new TaskGoalItemDto(TaskRuleGoals.Code(i.TaskType), i.SharePercent, i.MinutesPerTask, i.DailyTarget, i.Priority)).ToArray(),
-        p.Industries);
+        p.Industries, p.Role?.Name, p.RoleId);
 }

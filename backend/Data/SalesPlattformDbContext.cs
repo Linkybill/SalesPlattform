@@ -48,8 +48,12 @@ public sealed class SalesPlattformDbContext(DbContextOptions<SalesPlattformDbCon
 
     public DbSet<SalesOwner> SalesOwners => Set<SalesOwner>();
     public DbSet<SalesTeam> SalesTeams => Set<SalesTeam>();
+    public DbSet<SalesTaskRole> SalesTaskRoles => Set<SalesTaskRole>();
+    public DbSet<SalesTaskEmployeeRole> SalesTaskEmployeeRoles => Set<SalesTaskEmployeeRole>();
     public DbSet<TaskGoalProfile> TaskGoalProfiles => Set<TaskGoalProfile>();
     public DbSet<TaskGoalProfileItem> TaskGoalProfileItems => Set<TaskGoalProfileItem>();
+    public DbSet<SalesTaskPlanRole> SalesTaskPlanRoles => Set<SalesTaskPlanRole>();
+    public DbSet<SalesTaskPriorityState> SalesTaskPriorityStates => Set<SalesTaskPriorityState>();
     public DbSet<SalesTaskGoalPlan> SalesTaskGoalPlans => Set<SalesTaskGoalPlan>();
     public DbSet<SalesTaskAssignment> SalesTaskAssignments => Set<SalesTaskAssignment>();
     public DbSet<SalesOwnershipReconciliation> SalesOwnershipReconciliations => Set<SalesOwnershipReconciliation>();
@@ -359,7 +363,17 @@ public sealed class SalesPlattformDbContext(DbContextOptions<SalesPlattformDbCon
 
     private static void ConfigureCanonicalModel(ModelBuilder modelBuilder)
     {
+        var taskRole = Table<SalesTaskRole>(modelBuilder, "sales_task_roles");
+        taskRole.Property(p => p.Name).HasMaxLength(100).IsRequired();
+        taskRole.Property(p => p.NormalizedName).HasMaxLength(100).IsRequired();
+        taskRole.Property(p => p.Revision).IsConcurrencyToken();
+        taskRole.HasAlternateKey(p => new { p.TenantId, p.Id });
+        taskRole.HasIndex(p => new { p.TenantId, p.NormalizedName }).IsUnique();
+        var employeeRole = Table<SalesTaskEmployeeRole>(modelBuilder, "sales_task_employee_roles");
+        employeeRole.HasOne(p => p.Role).WithMany().HasForeignKey(p => new { p.TenantId, p.RoleId }).HasPrincipalKey(p => new { p.TenantId, p.Id }).OnDelete(DeleteBehavior.Restrict);
+        employeeRole.HasIndex(p => new { p.TenantId, p.MembershipId }).IsUnique();
         var profile = Table<TaskGoalProfile>(modelBuilder, "sales_task_goal_profiles");
+        profile.HasOne(p => p.Role).WithMany().HasForeignKey(p => new { p.TenantId, p.RoleId }).HasPrincipalKey(p => new { p.TenantId, p.Id }).OnDelete(DeleteBehavior.Restrict);
         profile.Property(p => p.Name).HasMaxLength(200).IsRequired();
         profile.Property(p => p.Industries).HasDefaultValueSql("ARRAY[]::text[]");
         profile.Property(p => p.Revision).IsConcurrencyToken();
@@ -374,6 +388,15 @@ public sealed class SalesPlattformDbContext(DbContextOptions<SalesPlattformDbCon
 
         var owner = Table<SalesOwner>(modelBuilder, "sales_owners");
         var plan = Table<SalesTaskGoalPlan>(modelBuilder, "sales_task_goal_plans");
+        plan.HasAlternateKey(p => new { p.TenantId, p.Id });
+        var planRole = Table<SalesTaskPlanRole>(modelBuilder, "sales_task_plan_roles");
+        planRole.HasIndex(p => new { p.TenantId, p.PlanId, p.RoleId }).IsUnique();
+        planRole.HasOne(p => p.Plan).WithMany(p => p.Roles).HasForeignKey(p => new { p.TenantId, p.PlanId })
+            .HasPrincipalKey(p => new { p.TenantId, p.Id }).OnDelete(DeleteBehavior.Cascade);
+        planRole.HasOne(p => p.Role).WithMany().HasForeignKey(p => new { p.TenantId, p.RoleId })
+            .HasPrincipalKey(p => new { p.TenantId, p.Id }).OnDelete(DeleteBehavior.Restrict);
+        Table<SalesTaskPriorityState>(modelBuilder, "sales_task_priority_states")
+            .HasIndex(p => new { p.TenantId, p.MembershipId }).IsUnique();
         plan.Property(p => p.Name).HasMaxLength(200);
         plan.Property(p => p.Configuration).HasColumnType("jsonb");
         plan.HasIndex(p => new { p.TenantId, p.MembershipId }).IsUnique();

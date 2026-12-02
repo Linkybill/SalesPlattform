@@ -1,5 +1,9 @@
 # Datenmodell, Zoho und Synchronisation
 
+## Abgleich 02.12.2026: Lokale Rollen und Zuweisungsherkunft
+
+Aufgabenrollen und Profil-/Zeitraumsteuerung sind lokale Sales-Konfiguration, keine CRM-Berechtigungsrollen. Zeitraum-Neuverteilung entfernt die lokale verteilbare Filterzuweisung, nicht die Aufgabe oder deren CRM-Link. CRM-gebundene Kundenaufgaben und CRM-Importaufgaben werden dabei nicht entzogen. Erzeugender Filter und aktuelle Verteilungsgrundlage sind getrennte Informationen. PlanId und Entzugsereignisse existieren; ein lückenloser historischer Nachweis aller Zuweisungen mit Quellenrevision und damaliger Rolle fehlt noch. Tabellen und Migrationen: [Ziel-Datenmodell](07-ziel-datenmodell.md).
+
 ## Kontextabgleich 30.11.2026
 
 Vollimport liest ohne Änderungsgrenze, Crawl ab erfolgreichem Modulcursor mit Überlappung. Löschungen werden lokal markiert; Vollimport erkennt fehlende IDs in unterstützten fehlerfrei gelesenen Modulen. E-Mails und Stage-Historien werden im Crawl nur für eingelesene geänderte Eltern geprüft. Hooks ersetzen Sicherheitscrawl und Vollabgleich nicht.

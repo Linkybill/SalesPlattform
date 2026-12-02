@@ -1,5 +1,9 @@
 # Fachliche Anforderungen
 
+## Abgleich 02.12.2026: Aufgabensteuerung
+
+Verbindliche Gesprächsentscheidungen: Nur bestehende Filterregeln erzeugen Aufgaben; Rollen gehören an Mitarbeiter und Profile, nicht an Filter. Profile referenzieren Filter und begrenzen neue Tageszuweisungen sowie offenen Bestand. Zeitraumziele wählen betroffene Rollen und haben Vorrang. Offene verteilbare Filteraufgaben dieser Mitarbeiter gehen bei Prioritätswechsel in den Pool zurück und werden neu verteilt; keine Zurückstellung als eigener Aufgabenstatus. CRM-gebundene Bestandskundenaufgaben und erledigte Aufgaben bleiben ausgenommen. Keine Eskalationslogik beauftragt. Vollständige historische Zuweisungsherkunft ist ein offener Vorschlag, noch nicht implementiert. Aktueller Ablauf: [Rollen und Ansichten](04-rollen-ansichten-und-berechtigungen.md).
+
 ## Kontextabgleich 30.11.2026
 
 Regelaufgaben werden durch Sales geführt; Filtertreffer und Fallschlüssel bestimmen ihren Lebenszyklus. Unterschiedliche Regeln dürfen gleichzeitig Aufgaben am selben Ziel erzeugen. Nicht regelbasierte Aufgaben unterstützen feldweisen CRM-Abgleich, Abschluss mit Kommentar und Rückfrage. Der Status-/Zuständigkeitsabgleich läuft alle fünf Minuten auf importierten Daten. Erledigte Aufgaben bleiben historisch erhalten. Details: [Projektkontext](00-projektkontext.md).

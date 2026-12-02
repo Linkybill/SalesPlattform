@@ -1,5 +1,9 @@
 # Integrationsarchitektur
 
+## Abgleich 02.12.2026: Zeitraum-Neuverteilung im Sales-Backend
+
+Rollenverwaltung, Obergrenzen und Zeitraumpriorität laufen im Sales-Backend. Der bestehende Fünf-Minuten-Verteilungsjob löst Rollen dynamisch auf und wendet einen Zeitraumstand pro Mitglied einmal an. API-Mutationen und Verteilung nutzen die bestehende tenantgebundene Planungssperre. SalesTaskPriorityState verhindert wiederholten Entzug bei unverändertem Zeitraumziel. Keine neue Integration oder Eskalationskomponente. Zuweisungshistorie mit vollständigen Herkunftssnapshots ist als Folgepunkt offen; siehe [Entscheidungen](05-offene-punkte-und-entscheidungen.md).
+
 ## Kontextabgleich 30.11.2026
 
 App-eigene Jobs liegen im Sales-Backend; Shared liefert Scheduler, Worker und API, Daten liegen in der App-Datenbank. Jobinstanz/ConcurrencyGroup steuern CRM-Ausführung, nicht eine zusätzliche Importprotokollsperre. Verwaiste Protokolle werden anhand terminaler Jobzustände abgeschlossen; Unknown blockiert keinen neuen Lauf.

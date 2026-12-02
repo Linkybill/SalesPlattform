@@ -1,5 +1,9 @@
 # KI-Infodateien zur SalesPlattform
 
+## Übergabe 02.12.2026
+
+Aktueller Schwerpunkt: zentrale Aufgabenrollen, Profile als Obergrenzen und rollenbezogene Zeitraumpriorität mit Rückgabe in den Pool. Die betreffenden Fach-, Datenmodell-, Rollen-, Architektur- und Betriebsblätter sind abgeglichen. Der zuletzt besprochene vollständige Herkunftsnachweis je Zuweisung ist ausdrücklich **offen**, nicht implementiert. Einstieg: [Projektkontext](00-projektkontext.md), [offener Historienausbau](05-offene-punkte-und-entscheidungen.md), [Datenmodell](07-ziel-datenmodell.md), [Prüfungen/Rolloutgrenzen](09-deployment-und-betriebsstand.md). Datierte ältere Abschnitte bleiben Historie; neuere Entscheidungen haben Vorrang.
+
 ## Kontextabgleich 30.11.2026
 
 Alle Themenblätter mit dem lokalen Aufgaben-/CRM-Stand abgeglichen. Neuere datierte Einträge gehen älteren Zwischenständen vor. Einstieg: [Projektkontext](00-projektkontext.md), [offene Schritte](05-offene-punkte-und-entscheidungen.md), [Prüfungen/Betriebsgrenzen](09-deployment-und-betriebsstand.md). [Filtermodell-Migration](10-filtermodell-migration.md) enthält die historische Planung und ihre Ablösung durch explizite Wiederherstellung. Commit/Push ist kein Deploymentnachweis.

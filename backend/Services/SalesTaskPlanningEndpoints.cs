@@ -29,6 +29,22 @@ public static class SalesTaskPlanningEndpoints
             => Results.Ok(await service.IssuesAsync(user, ct)));
         group.MapGet("/mine/overview", async (ClaimsPrincipal user, SalesTaskPlanningService service, CancellationToken ct)
             => Results.Ok(await service.MineOverviewAsync(user, ct)));
+        group.MapGet("/roles", async (SalesTaskPlanningService service, CancellationToken ct) => Results.Ok(await service.ListRolesAsync(ct)));
+        group.MapPost("/roles", async (SaveTaskRole request, ClaimsPrincipal user, SalesTaskPlanningService service, CancellationToken ct) =>
+        {
+            await service.SaveRoleAsync(null, request, user, ct);
+            return Results.NoContent();
+        });
+        group.MapPut("/roles/{id:guid}", async (Guid id, SaveTaskRole request, ClaimsPrincipal user, SalesTaskPlanningService service, CancellationToken ct) =>
+        {
+            await service.SaveRoleAsync(id, request, user, ct);
+            return Results.NoContent();
+        });
+        group.MapDelete("/roles/{id:guid}", async (Guid id, ClaimsPrincipal user, SalesTaskPlanningService service, CancellationToken ct) =>
+        {
+            await service.DeleteRoleAsync(id, user, ct);
+            return Results.NoContent();
+        });
         group.MapGet("/plans", async (ClaimsPrincipal user, SalesTaskPlanningService service, CancellationToken ct)
             => Results.Ok(await service.ListAsync(user, ct)));
         group.MapPost("/periods", async (SaveSalesTaskPlan request, ClaimsPrincipal user, SalesTaskPlanningService service, CancellationToken ct)
@@ -37,6 +53,16 @@ public static class SalesTaskPlanningEndpoints
             => Results.Ok(await service.SaveAsync(null, request, user, ct, id)));
         group.MapPost("/periods/{id:guid}/deactivate", async (Guid id, ClaimsPrincipal user, SalesTaskPlanningService service, CancellationToken ct)
             => Results.Ok(await service.DeactivatePeriodAsync(id, user, ct)));
+        group.MapPut("/employees/{memberId:guid}/role", async (Guid memberId, SaveTaskEmployeeRole request, ClaimsPrincipal user, SalesTaskPlanningService service, CancellationToken ct) =>
+        {
+            await service.SetEmployeeRoleAsync(memberId, request, user, ct);
+            return Results.NoContent();
+        });
+        group.MapDelete("/employees/{memberId:guid}", async (Guid memberId, ClaimsPrincipal user, SalesTaskPlanningService service, CancellationToken ct) =>
+        {
+            await service.ResetEmployeeGoalsAsync(memberId, user, ct);
+            return Results.NoContent();
+        });
         group.MapPut("/employees/{memberId:guid}", async (Guid memberId, SaveSalesTaskPlan request, ClaimsPrincipal user, SalesTaskPlanningService service, CancellationToken ct)
             => Results.Ok(await service.SaveAsync(memberId, request, user, ct)));
     }

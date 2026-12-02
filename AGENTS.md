@@ -1,14 +1,17 @@
 # Arbeitskontext für KI-Agenten
 
-## Aktuelle Übergabe (30.11.2026)
+## Aktuelle Übergabe (02.12.2026)
 
-Alle Kontextblätter unter `docs/ki/` enthalten einen aktuellen Abgleich.
-Aufgabenstatus/Zuständigkeiten und Erzeugung/Verteilung laufen im lokalen Code
-alle fünf Minuten. CRM-Crawl-Default bleibt 15 Minuten; vier Stunden sind die
-gewünschte Mandanteneinstellung, hier nicht gespeichert/verifiziert.
-Lokaler Aufgaben-/Regel-/CRM-Gesamtstand und Prüfgrenzen stehen oben in
-`docs/ki/09-deployment-und-betriebsstand.md`. Commit/Push ist kein Deployment.
-Neuere datierte Entscheidungen gehen widersprechenden historischen Einträgen vor.
+Zentrale Aufgabenrollen, Profilobergrenzen und rollenbezogene Zeitraumziele mit
+Rückgabe offener verteilbarer Filteraufgaben in den Pool sind implementiert.
+Filter bleiben alleinige Aufgabenerzeuger; keine Eskalationen. Zeitraumziele
+haben Vorrang vor persönlichen Vorgaben und Rollenprofilen.
+Vollständige Zuweisungshistorie mit Quellenart/-revision und damaliger Rolle ist
+nur besprochen, noch offen: `docs/ki/05-offene-punkte-und-entscheidungen.md`.
+Ist-Modell/Migrationen: `docs/ki/07-ziel-datenmodell.md`; Prüfungen und
+Rolloutgrenzen: `docs/ki/09-deployment-und-betriebsstand.md`. Kein Deployment
+nachgewiesen; Commit/Push ist kein Deployment. Die bestehenden Fünf-Minuten-Jobs
+bleiben erhalten. Neuere datierte Entscheidungen gehen historischen Einträgen vor.
 
 ## Verbindliche Kontextquellen
 

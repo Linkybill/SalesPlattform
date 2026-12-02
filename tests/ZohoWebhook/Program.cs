@@ -16,6 +16,12 @@ using SalesPlattform.Backend.Integrations.Abstractions;
 using SalesPlattform.Backend.Integrations.Zoho;
 
 var checks = 0;
+if (args.Contains("--task-roles"))
+{
+    await TaskRoleChecks.Run(Check);
+    Console.WriteLine($"{checks} task role checks passed.");
+    return;
+}
 if (args.Contains("--rule-task-lifecycle"))
 {
     await RuleTaskLifecycleChecks.Run(Check);
@@ -569,6 +575,7 @@ await NotificationSdkChecks.Run(Check);
 await InstallationChecks.RunAsync(Check);
 await RuleTaskLifecycleChecks.Run(Check);
 await TaskFeedbackChecks.Run(Check);
+await TaskRoleChecks.Run(Check);
 await RuleTaskResetChecks.Run(Check);
 await CrmTaskUserChecks.Run(Check);
 await QueryCaseChecks.Run(Check);

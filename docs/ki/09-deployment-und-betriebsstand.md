@@ -1,5 +1,43 @@
 # Sales: Deployment- und Betriebsstand
 
+## Übergabe 02.12.2026: Commit-/Pushstand, kein Deployment
+
+Der gemeinsame Arbeitsstand umfasst zentrale Rollen, Obergrenzen, rollenbezogene Zeitraumziele mit Neuverteilung sowie die aktualisierten KI-Kontextdateien. Vollständige Zuweisungshistorie ist nur als offener Vorschlag dokumentiert; keine entsprechende Implementierung oder Migration vorhanden.
+
+Vorliegende Validierung aus der Implementierung: Backendbuild, vollständige synthetische Suite mit 648 Prüfungen; danach erweiterte gezielte Suite mit 54 Rollen-/Kapazitäts-/Zeitraumprüfungen. Frontendbuild und nativer Chrome-Browsertest erfolgreich. CentralTaskRoles mit Up/Down in isoliertem PostgreSQL geprüft, PriorityPeriodRoles mit Vorwärtsmigration/Tenant-Fremdschlüssel/Löschschutz geprüft. EF ohne ausstehende Modelländerungen. Die bekannte ältere TaskGoalProfiles-Suite benötigt weiterhin angepasste Testdaten (fehlende explizite Regelanlage).
+
+Für diesen Dokumentations-/Pushauftrag keine neuen Laufzeitprüfungen und kein Deployment. Bei Rollout Backend und Frontend einschließlich aller drei Rollenmigrationen ausrollen. Produktive Datenbank, CRM und tatsächlicher Rollout sind hier nicht verifiziert. Git-Push ist kein Deploymentnachweis.
+
+## 01.12.2026: Rollenbezogene Zeitraumpriorität – lokal verifiziert
+
+Migration `20261201150502_PriorityPeriodRoles` ergänzt Plan-Rollen-Verknüpfungen und je Mitarbeiter den angewandten Prioritätsstand. UI/API/KI-Werkzeuge unterstützen Rollenwahl; der Verteilungsjob gibt bei Prioritätswechsel offene verteilbare Filteraufgaben in den Pool zurück und verteilt neu. Unveränderte Revisionen werden nicht erneut entzogen. Bestehende Ziele ohne Rollen behalten ihren bisherigen Empfängerkreis bis zur Bearbeitung.
+
+Prüfungen: Backendbuild; vollständige synthetische ZohoWebhook-Suite mit 648 Prüfungen; anschließend erweiterter Rollen-/Kapazitäts-/Zeitraumtest mit 54 Prüfungen einschließlich knapper Aufgaben und Empfängervorrang. Frontendbuild und nativer Chrome-Browsertest erfolgreich. Migration auf isoliertem PostgreSQL 17 ausgeführt, tenantgebundene Rollenreferenz und Löschschutz geprüft. EF: keine ausstehenden Modelländerungen. Testcontainer entfernt. Bekannte Frontend-Bundlegrößenwarnung.
+
+Kein Deployment, keine produktiven Datenänderungen und keine Live-CRM-Aufrufe. Backend/Frontend inklusive aller bisher lokalen Rollenmigrationen ausrollen. Zeitraumänderungen wirken spätestens beim nächsten erfolgreichen Fünf-Minuten-Verteilungslauf.
+
+## 01.12.2026: Verteilung mit Obergrenzen – lokal geprüft
+
+Automatische Zuteilung begrenzt neue Tageszuweisungen und offenen Bestand je Mitarbeiter/Filter anhand des bisherigen DailyTarget. Profile werden nicht addiert, der niedrigste Wert gilt. Zähler unabhängig von Quellprofil/Plan; Branchenzugang bleibt erhalten. Oberfläche und KI-Werkzeugtexte bezeichnen Werte als Obergrenzen. Keine neue Migration für diese Logik; noch nicht ausgerollt.
+
+Backendbuild und 627 synthetische ZohoWebhook-Prüfungen erfolgreich (darunter 10 gezielte Kapazitätsprüfungen für Tageswechsel, Abschluss, Altbestand, scheduled/snoozed, überlappende Profile, Null, Absenkung, Rollenwechsel und Dublettenschutz). Bestehende Rollentests an die neue Semantik angepasst. Frontend-Produktionsbuild mit bekannter Bundlegrößenwarnung und nativer Chrome-Browsertest erfolgreich. Kein Live-CRM-Zugriff, kein Deployment. Bei gemeinsamem Rollout des bisherigen lokalen Standes bleiben die beiden dokumentierten Rollenmigrationen erforderlich.
+
+## 30.11.2026: Zentrale Rollenliste – lokal verifiziert
+
+Migration 20261130224856_CentralTaskRoles folgt auf TaskAssignmentRoles. Sie führt vorhandene Freitextnamen mandantenweise zusammen, übernimmt Referenzen und ersetzt Namensfelder durch RoleId. Rückmigration stellt aktuelle Rollennamen wieder her. Zentrale Liste und Auswahlfelder im Frontend, serverseitige Administration, Duplikat-/Revisionsprüfung und Löschschutz umgesetzt.
+
+Geprüft: Backend-/Frontendbuild, 616 synthetische Backendchecks, nativer Chrome-Browsertest einschließlich zentralem Anlegen, Zuweisen, Umbenennen mit erhaltenen Referenzen sowie persönlichem Override/Reset. Up/Down der Migration in isoliertem PostgreSQL 17 mit synthetischen Altdaten ausgeführt; Zusammenführung, Nullrolle, Tenant-Fremdschlüssel, Löschschutz und Namenserhalt geprüft. EF meldet keine ausstehenden Modelländerungen. Testcontainer entfernt. Bekannte Frontend-Bundlegrößenwarnung; Einschränkung der älteren TaskGoalProfiles-Suite siehe vorigen Eintrag.
+
+Kein Deployment und keine Änderung produktiver Daten. Für Inbetriebnahme Backend/Frontend mit beiden Rollenmigrationen ausrollen.
+
+## 30.11.2026: Aufgabenrollen – lokal umgesetzt, nicht ausgerollt
+
+Backend, Frontend und Migration `20261130115248_TaskAssignmentRoles` ergänzen Aufgabenrollen an Mitarbeitern und Profilen, dynamische Mehrprofil-Vererbung sowie Rücksetzen persönlicher Ziele. Backendbuild, Frontend-Produktionsbuild (bekannte Bundlegrößenwarnung), 609 synthetische ZohoWebhook-Prüfungen einschließlich 14 neuer Rollenprüfungen und nativer Chrome-Browsertest für Profile/Rollen/Überschreibung/Reset/Zeitraumziele/Meine Aufgaben erfolgreich. EF meldet keine ausstehenden Modelländerungen.
+
+Die separate ältere TaskGoalProfiles-Suite bricht bereits im bestehenden Setup beim Speichern eines Profils ohne angelegte Akquiseregeln ab (Program.cs:69); sie setzt die inzwischen entfernte automatische Defaultanlage voraus. Neue Rollenprüfungen verwenden explizite synthetische Regeln. Der Browsercheck wurde an die bereits bestehende Kartenansicht von Meine Aufgaben angepasst.
+
+Keine Live-CRM-Aufrufe, keine PostgreSQL-Migrationsausführung und kein Deployment. Für Inbetriebnahme Sales-Backend und Frontend einschließlich der neuen Migration ausrollen. Bestehende persönliche Ziele behalten Vorrang; für Rollenvererbung diese ausdrücklich über „Rollenprofile verwenden“ zurücksetzen.
+
 ## Kontextabgleich 30.11.2026
 
 Lokaler Gesamtstand: Jobinstanz-/Importprotokollkorrektur, Sales-geführter Regellebenszyklus, unabhängige Regeln je Ziel, abfrageweite Fallfelder, explizite Defaultwiederherstellung, bidirektionaler Feldabgleich nicht regelbasierter Aufgaben mit Rückmeldungen, Benutzerrefresh vor Export und manueller Regelreset. Neue Migrationen: `SyncTaskFeedback` und `RuleTaskReset`.

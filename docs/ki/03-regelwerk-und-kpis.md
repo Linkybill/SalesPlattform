@@ -1,5 +1,9 @@
 # Regelwerk, Priorisierung und KPIs
 
+## Abgleich 02.12.2026: Verteilung unter Obergrenzen
+
+Filter erzeugen Aufgaben unverändert. Wirksame Vorgabe: aktives Zeitraumziel, sonst persönliches Ziel, sonst passende Rollenprofile. Ohne Überschreibung gilt bei mehreren Profilen je Filter die niedrigste Grenze; Branchenzugang ist die Vereinigung. DailyTarget begrenzt sowohl neue Zuweisungen je Berliner Tag als auch gleichzeitig offene Aufgaben; keine neue globale Grenze über verschiedene Filter. Reguläre Verteilung bevorzugt die niedrigste relative Auslastung, Zeitraumempfänger haben bei knappen Aufgaben Vorrang. Beginn/Änderung/Ende eines rollenbezogenen Zeitraumziels löst einmalig Entzug offener verteilbarer Filterzuweisungen und Neuverteilung aus. Keine zusätzlichen Erzeuger oder Eskalationen. Vollständige Zuweisungshistorie ist noch offen; aus dem aktuellen Zuweisungsbestand keine lückenlosen historischen Verteilungs-KPIs ableiten.
+
 ## Kontextabgleich 30.11.2026
 
 Verbindliches Artefakt: `backend/RuleArtifacts/task-rules.defaults.json`, Revision `2026-11-29-query-cases-2`, 40 Regeln, 38 aktiv. Keine automatische Defaultanlage oder Migration bei Startup/Deployment. Wiederherstellung benötigt UI-Vorschau und Bestätigung. Verlängerungsfälle sind getrennt (>30 bis 90 Tage bzw. 0 bis 30 Tage).

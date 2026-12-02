@@ -1,5 +1,18 @@
 # Ziel-Datenmodell der SalesPlattform
 
+## Abgleich 02.12.2026: Rollen, Zeitraumziele und Historiengrenze
+
+- sales_task_roles: zentrale mandantenbezogene Rollen mit Name, normalisiertem Namen und Revision.
+- sales_task_employee_roles: Mitarbeiter-Mitgliedschaft → RoleId; Profile referenzieren dieselbe zentrale Rolle.
+- sales_task_plan_roles: Zeitraumziel → Rollen; zusammengesetzte Tenant-Fremdschlüssel und Löschschutz.
+- sales_task_priority_states: angewandte PlanId/Revision je Mitglied, verhindert wiederholte Neuverteilung.
+- sales_task_assignments: aktuelle Zuweisung mit Filtercode und PlanId; letztere ist je nach Weg Profil oder Ziel. Kein vollständiger Herkunftssnapshot.
+- sales_work_item_events: priority-period-unassigned dokumentiert Rückgabe in den Pool. Die bisherige Zuweisungszeile wird dabei entfernt, die Aufgabe bleibt bestehen.
+
+Neue Migrationen in Reihenfolge: 20261130115248_TaskAssignmentRoles, 20261130224856_CentralTaskRoles, 20261201150502_PriorityPeriodRoles. Die zweite überführt Freitextrollen in zentrale Referenzen. Alte Zeitraumziele ohne Rollen behalten ihren gespeicherten Empfängerkreis bis zur Bearbeitung. Keine neue Migration allein für die Obergrenzenberechnung.
+
+Offen: eigene dauerhafte Zuweisungshistorie mit Quellenart/-ID/-Revision, damaliger Rolle und Start/Ende/Grund. Nicht mit SalesTaskPriorityState verwechseln und nicht als bereits umgesetzt darstellen. Vorhandene historische Daten können diese Angaben nicht vollständig rekonstruieren.
+
 ## Kontextabgleich 30.11.2026
 
 Lokale Migrationen `20261129160000_SyncTaskFeedback` und `20261129170000_RuleTaskReset`: Aktivitätsbeschreibung/Fälligkeit und Reset-Löschmarker an Integrationslinks. Nicht regelbasierte Aufgaben verwenden einen Feldabgleichsstand; Regelaufgaben besitzen Fallidentität/Abschlussgründe. Reset-Links bleiben als Integrationshistorie erkennbar.
