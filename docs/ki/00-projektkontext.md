@@ -1,5 +1,20 @@
 # Projektkontext
 
+## Übergabe 03.12.2026: Importdiagnosen und Online-Stand
+
+Sales wurde lokal gebaut und auf AX42-1 als Generation 51 veröffentlicht;
+Backend und Frontend jeweils bereit, Shared 0.1.104 im laufenden Backend geprüft.
+Fehlender Zoho-Schema-Cache erscheint als verständlicher Jobfehler. Hookwarnungen
+nennen Modul, Datensatz-ID, Operation und begrenzte fachliche Inhaltsfelder;
+keine vollständigen CRM-Payloads oder Secrets ausgeben. Details und Nachweise:
+[Integrationsarchitektur](06-integrationsarchitektur.md) und
+[Betriebsstand](09-deployment-und-betriebsstand.md).
+
+Einladungs-, Kontoverknüpfungs- und MFA-Diagnosen gehören zur Identity Platform:
+deren docs/ki-kontext.md ist dafür maßgeblich. Eine erfolgreiche abschließende
+Einladungsannahme ist noch nicht nachgewiesen. Benutzer beauftragt das Committen
+aller aktuellen Änderungen beider Repositories einschließlich Kontextpflege.
+
 ## Übergabe 02.12.2026: Aufgabensteuerung und offener Herkunftsnachweis
 
 Implementiert: zentrale Aufgabenrollen, Rollenreferenzen an Mitarbeitern und Profilen, Profilwerte als Obergrenzen, persönliche Überschreibungen sowie rollenbezogene Zeitraumziele mit vorrangiger Neuverteilung. Filter erhalten keine Rolle und bleiben alleinige Erzeuger der Aufgaben. Vorrang: Zeitraumziel vor persönlicher Vorgabe vor Rollenprofilen. Bei Aktivierung/Änderung und Ende/Austritt eines Zeitraumziels werden offene verteilbare Filterzuweisungen der betroffenen Mitglieder einmalig aufgehoben; die Aufgaben bleiben im Pool. Keine Eskalationen und keine neue Profilart.

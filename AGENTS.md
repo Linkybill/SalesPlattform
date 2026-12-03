@@ -1,6 +1,11 @@
 # Arbeitskontext für KI-Agenten
 
-## Aktuelle Übergabe (02.12.2026)
+## Aktuelle Übergabe (03.12.2026)
+
+Sales-Generation 51 wurde auf AX42-1 veröffentlicht; laufendes Backend nutzt
+Shared 0.1.104. Schema-Cache-Jobfehler und begrenzte Hook-Datensatzdiagnosen sind
+enthalten. Nachweise: `docs/ki/09-deployment-und-betriebsstand.md`.
+Einladungs-/MFA-Abnahme bleibt offen und ist im Identity-Platform-Kontext erfasst.
 
 Zentrale Aufgabenrollen, Profilobergrenzen und rollenbezogene Zeitraumziele mit
 Rückgabe offener verteilbarer Filteraufgaben in den Pool sind implementiert.
@@ -9,8 +14,9 @@ haben Vorrang vor persönlichen Vorgaben und Rollenprofilen.
 Vollständige Zuweisungshistorie mit Quellenart/-revision und damaliger Rolle ist
 nur besprochen, noch offen: `docs/ki/05-offene-punkte-und-entscheidungen.md`.
 Ist-Modell/Migrationen: `docs/ki/07-ziel-datenmodell.md`; Prüfungen und
-Rolloutgrenzen: `docs/ki/09-deployment-und-betriebsstand.md`. Kein Deployment
-nachgewiesen; Commit/Push ist kein Deployment. Die bestehenden Fünf-Minuten-Jobs
+Rolloutgrenzen: `docs/ki/09-deployment-und-betriebsstand.md`. Der frühere Stand
+vom 02.12. enthielt keinen Rolloutnachweis; neuer Nachweis siehe oben.
+Commit/Push ist kein Deployment. Die bestehenden Fünf-Minuten-Jobs
 bleiben erhalten. Neuere datierte Entscheidungen gehen historischen Einträgen vor.
 
 ## Verbindliche Kontextquellen

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using IdentityPlatform.Shared.Database;
+using IdentityPlatform.Shared.Jobs;
 using Microsoft.EntityFrameworkCore;
 using SalesPlattform.Backend.Data;
 using SalesPlattform.Backend.Integrations.Abstractions;
@@ -188,9 +189,9 @@ public sealed class ZohoSyncService(
             var modules = NormalizeModules(JsonSerializer.Deserialize<string[]>(run.RequestedModulesJson));
             var isIncremental = string.Equals(run.Mode, CrmSyncModes.Incremental, StringComparison.OrdinalIgnoreCase);
             var schema = await schemaCache.GetCachedAsync(cancellationToken)
-                ?? throw new InvalidOperationException(
-                    "Für den Zoho-Sync ist noch kein lokaler Zoho-Schema-Cache vorhanden. "
-                    + "Bitte zuerst den Job 'Zoho-Schema cachen' ausführen.");
+                ?? throw new PlatformJobUserException(
+                    "Der lokale Zoho-Schema-Cache fehlt. Bitte zuerst den Job 'Zoho-Schema cachen' "
+                    + "erfolgreich ausführen und danach den CRM-Import erneut starten.");
             var availableModules = schema.AvailableModules;
             var sourceRecords = new Dictionary<string, IReadOnlyCollection<CrmExternalRecord>>(
                 StringComparer.OrdinalIgnoreCase);

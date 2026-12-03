@@ -466,12 +466,16 @@ public sealed class ZohoCrmHookUpdateService(
         for (var index = 0; index < events.Length; index++)
         {
             var webhookEvent = events[index];
+            ZohoWebhookPayload? affectedPayload = null;
+            string? affectedId = null;
+            string? affectedRecordJson = null;
             try
             {
                 webhookEvent.Status = ProcessingStatus;
                 webhookEvent.AttemptCount++;
                 await db.SaveChangesAsync(cancellationToken);
                 var payload = ZohoWebhookPayload.ParseStored(webhookEvent.PayloadJson);
+                affectedPayload = payload;
                 await context.Logger.InfoAsync(
                     "Zoho-Hook-Import gestartet.", "CRM-Hook-Ereignisse",
                     JsonSerializer.SerializeToElement(new { eventId = webhookEvent.Id,
@@ -512,6 +516,8 @@ public sealed class ZohoCrmHookUpdateService(
 
                 foreach (var externalId in payload.RecordIds)
                 {
+                    affectedId = externalId;
+                    affectedRecordJson = null;
                     cancellationToken.ThrowIfCancellationRequested();
                     runItem.RecordsRead++;
                     syncRun.RecordsRead++;
@@ -545,6 +551,7 @@ public sealed class ZohoCrmHookUpdateService(
                         cancellationToken)
                         ?? throw new InvalidOperationException(
                             $"Zoho lieferte den Datensatz '{payload.Module}/{externalId}' nicht mehr zurück.");
+                    affectedRecordJson = record.Payload.GetRawText();
                     var canonical = recordMapper.Map(record);
                     await repository.UpsertAsync(
                         canonical,
@@ -585,7 +592,28 @@ public sealed class ZohoCrmHookUpdateService(
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 failed++;
-                var message = ZohoWebhookOverviewService.SafeError(exception.Message)!;
+                var contentSource = "Zoho-Abruf";
+                if (affectedRecordJson is null && affectedPayload is not null && affectedId is not null)
+                {
+                    try
+                    {
+                        var entityType = recordMapper.GetEntityType(affectedPayload.Module);
+                        var canonicalId = ZohoCrmAdapter.CanonicalizeExternalId(affectedPayload.Module, affectedId);
+                        affectedRecordJson = await db.IntegrationRawRecords.AsNoTracking()
+                            .Where(x => x.TenantId == context.TenantId && x.ProviderKey == ProviderKey
+                                && x.ConnectionKey == ConnectionKey && x.EntityType == entityType
+                                && x.ExternalId == canonicalId)
+                            .Select(x => x.PayloadJson).FirstOrDefaultAsync(cancellationToken);
+                        contentSource = "letzter lokal gespeicherter Stand";
+                    }
+                    catch (Exception diagnosticError) when (diagnosticError is not OperationCanceledException)
+                    {
+                        // Diagnostics must not replace the original processing failure.
+                    }
+                }
+                var recordContext = ZohoHookRecordDiagnostic.Describe(affectedPayload?.Module,
+                    affectedId, affectedPayload?.Operation, affectedRecordJson, contentSource);
+                var message = recordContext + " — " + ZohoWebhookOverviewService.SafeError(exception.Message)!;
                 warnings.Add(message);
                 repository.DetachRecordChanges();
                 webhookEvent.Status = FailedStatus;
@@ -599,6 +627,8 @@ public sealed class ZohoCrmHookUpdateService(
                     "CRM-Hook-Ereignisse",
                     JsonSerializer.SerializeToElement(new { eventId = webhookEvent.Id,
                         eventType = webhookEvent.EventType, attempt = webhookEvent.AttemptCount,
+                        module = affectedPayload?.Module, recordId = affectedId,
+                        operation = affectedPayload?.Operation, recordContext,
                         retryPending = webhookEvent.AttemptCount < 5, errorType = exception.GetType().Name,
                         remaining = events.Length - index - 1 }),
                     cancellationToken);

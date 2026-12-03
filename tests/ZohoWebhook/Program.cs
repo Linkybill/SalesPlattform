@@ -16,6 +16,24 @@ using SalesPlattform.Backend.Integrations.Abstractions;
 using SalesPlattform.Backend.Integrations.Zoho;
 
 var checks = 0;
+if (args.Contains("--hook-record-diagnostics"))
+{
+    var type = typeof(ZohoWebhookOverviewService).Assembly.GetType(
+        "SalesPlattform.Backend.Integrations.Zoho.ZohoHookRecordDiagnostic")!;
+    var describe = type.GetMethod("Describe", BindingFlags.NonPublic | BindingFlags.Static)!;
+    string Describe(string? json) => (string)describe.Invoke(null,
+        ["Events", "990610000004273011", "edit", json, "letzter lokal gespeicherter Stand"])!;
+    var missing = Describe(null);
+    Check(missing.Contains("Events/990610000004273011") && missing.Contains("edit"), "Failed record is identified.");
+    Check(missing.Contains("Kein Datensatzinhalt verfügbar"), "Missing content is explicit.");
+    var existing = Describe("""{"Event_Title":"Kundentermin","Start_DateTime":"2026-12-03T13:00:00+01:00","token":"secret-marker","Description":"private-unselected-content"}""");
+    Check(existing.Contains("Kundentermin") && existing.Contains("2026-12-03T13:00"), "Business content is included.");
+    Check(existing.Contains("letzter lokal gespeicherter Stand"), "Local content is labelled as historical.");
+    Check(!existing.Contains("secret-marker") && !existing.Contains("private-unselected-content"), "Unselected payload fields are excluded.");
+    Check(Describe("invalid json").Contains("Kein Datensatzinhalt verfügbar"), "Invalid local content cannot hide the error.");
+    Console.WriteLine($"{checks} hook record diagnostic checks passed.");
+    return;
+}
 if (args.Contains("--task-roles"))
 {
     await TaskRoleChecks.Run(Check);

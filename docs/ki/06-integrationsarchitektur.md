@@ -932,3 +932,30 @@ Datensatzdetails stammen aus der tenantisolierten Sales-Datenbank.
 
 Die Zoho-Anbindung ist damit die erste Implementierung eines allgemeinen
 Integrationsmusters und kein Sonderweg für die gesamte Anwendung.
+
+## 03.12.2026: Fehlender Schema-Cache als verständlicher Jobfehler
+
+CRM-Vollimport und inkrementeller Import melden einen fehlenden lokalen
+Zoho-Schema-Cache als erwarteten Benutzerfehler. Das rote Fehlerfeld nennt die
+Abhilfe: zuerst „Zoho-Schema cachen“ erfolgreich ausführen, dann den Import erneut
+starten. Kein automatischer Schemaabruf. Shared 0.1.104 übernimmt dafür explizite
+PlatformJobUserException-Meldungen; unerwartete Ausnahmen bleiben generisch.
+Fehlgeschlagene Läufe zeigen keine zusätzliche grüne Fortschrittsmeldung mehr.
+Bestehende historische Läufe werden nicht verändert. Noch kein Rolloutnachweis.
+Geprüft: Sales-Backendbuild mit lokal gepacktem Shared 0.1.104 erfolgreich;
+Shared-Jobtests: zwei bestanden, PostgreSQL-Test mangels Testdatenbank übersprungen.
+Paket noch nicht veröffentlicht, Backend noch nicht ausgerollt.
+
+## 03.12.2026: Datensatzkontext bei Hook-Fehlern
+
+Benutzerwunsch: Hook-Warnungen sollen den betroffenen Datensatz samt Inhalt
+nennen. Warnungszusammenfassung und Jobereignis enthalten nun Modul, konkrete
+Datensatz-ID und Operation sowie verfügbare Titel-/Namens-/Terminzeitfelder.
+Bei fehlgeschlagenem Abruf wird tenant-, provider-, verbindungs- und typgebunden
+der letzte lokale Rohdatenstand gelesen und ausdrücklich als solcher bezeichnet.
+Fehlen Inhalte, wird dies genannt; keine erfundenen Titel und keine Ausgabe
+vollständiger Providerpayloads oder Hook-Tokens. Bei mehreren IDs wird die gerade
+verarbeitete ID protokolliert. Historische Jobwarnungen bleiben unverändert.
+Geprüft: Backend/Testprojekt kompiliert und sechs gezielte Diagnoseprüfungen
+bestanden (Identifikation, Inhalte, Kennzeichnung lokaler Daten, fehlende/ungültige
+Inhalte, Ausschluss nicht freigegebener Payloadfelder). Kein Deployment.

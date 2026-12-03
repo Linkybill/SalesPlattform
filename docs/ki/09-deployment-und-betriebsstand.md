@@ -1,5 +1,16 @@
 # Sales: Deployment- und Betriebsstand
 
+## Übergabe 03.12.2026: Commit des aktuellen Gesamtstands
+
+Alle aktuellen Sales-Änderungen samt Kontextpflege werden auf Benutzerauftrag
+committet: Zoho-Schema-Cache-Jobfehler, begrenzte Hook-Datensatzdiagnosen und
+Shared 0.1.104. Generation 51 ist bereits online; vollständiger Rolloutnachweis
+steht im datierten Eintrag am Ende dieser Datei. Die älteren Aussagen „kein
+Deployment“ gelten nur für ihre jeweiligen historischen Arbeitsstände.
+Für diesen Commitauftrag git diff --check bestanden; kein erneuter Sales-Build,
+kein erneuter Rollout und kein Push. Einladungs-/MFA-Abnahme bleibt offen und
+wird im Identity-Platform-Kontext geführt.
+
 ## Übergabe 02.12.2026: Commit-/Pushstand, kein Deployment
 
 Der gemeinsame Arbeitsstand umfasst zentrale Rollen, Obergrenzen, rollenbezogene Zeitraumziele mit Neuverteilung sowie die aktualisierten KI-Kontextdateien. Vollständige Zuweisungshistorie ist nur als offener Vorschlag dokumentiert; keine entsprechende Implementierung oder Migration vorhanden.
@@ -2608,3 +2619,19 @@ Kontext prüfen. Anschließend HTTPS, Microsoft-Login/Einladung, Tenant-Wechsel,
 Settings-Entwürfe bei Token-Erneuerung und Zoho-Callbacks live prüfen. Keine
 Produktions-, Backup-/Restore- oder unbeaufsichtigte Pipeline-Freigabe aus den
 lokalen Buildresultaten ableiten.
+## 03.12.2026: Aktuelle Fehlerkorrekturen online auf AX42-1
+
+Auf Benutzerauftrag lokal gebaut und online veröffentlicht. Shared 0.1.104
+erfolgreich zu GitHub Packages publiziert; Plattform regulär mit Helm-Revision
+134 ausgerollt (Tenant-Portal-Sitzungsfix, Keycloak-Broker-Verschachtelung).
+Sales über den Plattform-Publisher aus WorkingTree-Snapshot veröffentlicht,
+Generation 51; kein direkter Austausch nur der Bootstrap-Deployments.
+Publication-ID df68365d-e3c4-4290-b0cc-2f668bb59fb0, Source-ID
+4de5f6063b3a270025398d57922360c70cbe0367. Beleg im Plattformrepo unter
+artifacts/app-publications/sales-plattform/fixes-20261203.
+Backend/Frontend jeweils 1/1 bereit; Digests entsprechen dem Kandidaten.
+Öffentlicher Einstieg Port 3003 HTTP 200, Bundle index-Dwp9gh8N.js.
+Shared 0.1.104 aus laufender Backend-deps.json bestätigt. Verständlicher
+Schema-Cache-Jobfehler und Hook-Warnungen mit Datensatzkontext damit ausgerollt.
+Keine historischen Jobwarnungen umgeschrieben. Einladungs-/MFA-Durchlauf und
+Fehlerdarstellung bei einem neuen realen Fehler bleiben fachliche Benutzerabnahme.
