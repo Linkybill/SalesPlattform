@@ -96,12 +96,15 @@ Check(await TaskRuleEngine.MaterializeAsync(db, now, default, new HashSet<string
 var member = Guid.NewGuid();
 db.SalesTaskGoalPlans.Add(new SalesTaskGoalPlan { Id = Guid.NewGuid(), TenantId = tenant, MembershipId = member,
     Name = "Testziele", Configuration = JsonSerializer.Serialize(new SalesTaskGoalConfiguration(
-        [new DailyTaskGoal(rule.Code, 1)], [])) });
+        [new DailyTaskGoal(rule.Code, 1), new DailyTaskGoal(secondEntity.Code, 1)], [])) });
 await db.SaveChangesAsync();
-Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(db, now, default) == 1, "Custom tasks participate in existing personal daily targets.");
+Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(db, now, default) == 2, "Both rules assign their distinct tasks for the same deal and day.");
 Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(db, now, default) == 0, "Repeated distribution does not duplicate assignments.");
-Check((await db.SalesTaskAssignments.SingleAsync()).TaskType == rule.Code, "Rule is the category through assignment.");
-Check((await db.SalesTaskAssignments.SingleAsync()).RuleCode == rule.Code, "Automatic assignment persists the originating custom rule.");
+var distributed = await db.SalesTaskAssignments.ToArrayAsync();
+Check(distributed.Length == 2 && distributed.Select(a => a.WorkItemId).Distinct().Count() == 2
+    && distributed.All(a => a.MembershipId == member && a.TargetId == deal.Id), "Each assignment keeps its own work item and the same deal.");
+Check(distributed.All(a => a.TaskType == a.RuleCode) && distributed.Select(a => a.RuleCode).ToHashSet().SetEquals([rule.Code, secondEntity.Code]),
+    "Automatic assignment persists each originating custom rule and uses it as the category.");
 var updated = await TaskRuleService.SaveToDatabaseAsync(db, rule.Id, new("Geändert", rule.Version, configuration), "tester", default);
 Check(!updated.Enabled && updated.Version == 2, "Editing disables the rule and increments its revision.");
 await Reject<TaskRuleConflictException>(() => { service.ValidateProof(token, rule, tenant, "tester", now); return Task.CompletedTask; });

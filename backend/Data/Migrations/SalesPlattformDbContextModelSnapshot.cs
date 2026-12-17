@@ -3842,9 +3842,7 @@ namespace SalesPlattform.Backend.Data.Migrations
 
                     b.HasIndex("TenantId", "MembershipId", "AssignedOn");
 
-                    b.HasIndex("TenantId", "AssignedOn", "TargetType", "TargetId")
-                        .IsUnique()
-                        .HasFilter("\"RuleScope\" IS DISTINCT FROM 'crm'");
+                    b.HasIndex("TenantId", "AssignedOn", "TargetType", "TargetId");
 
                     b.ToTable("sales_task_assignments", (string)null);
                 });

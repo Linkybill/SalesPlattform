@@ -78,7 +78,7 @@ internal static class TaskRuleGraphEngine
                 var current = primary is null || primary.TargetType != config.Source ? null : matches.FirstOrDefault(r => r.Id == primary.TargetId);
                 var currentKey = current is null ? null : Key(db.CurrentTenantId, rule.Id, config, current, graph, now);
                 if (current is not null && (!item.HasGenerationSnapshot || item.GenerationKey == currentKey)) {
-                    ApplyEffects(item, config, current, now);
+                    ApplyEffects(item, config, current, graph, now);
                     continue;
                 }
                 var reason = rule.AutomationMode != TaskRuleEngine.Mode ? "Filter entfernt"
@@ -146,7 +146,7 @@ internal static class TaskRuleGraphEngine
                     PriorityScore = config.Priority, RequiresApproval = config.RequiresApproval, CreatedAt = now, UpdatedAt = now,
                     Relations = [new SalesWorkItemRelation { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId,
                         WorkItemId = id, TargetType = config.Source, TargetId = row.Id, RelationRole = "primary" }] };
-                ApplyEffects(item, config, row, now);
+                ApplyEffects(item, config, row, graph, now);
                 item.Events.Add(new SalesWorkItemEvent { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId, WorkItemId = id,
                     EventType = "custom-rule-created", OccurredAt = now,
                     DetailsJson = JsonSerializer.Serialize(new { rule.Id, rule.Version, Configuration = config, row.Source, TargetId = row.Id }) });
@@ -163,14 +163,14 @@ internal static class TaskRuleGraphEngine
     internal static bool IsEscalated(TaskRuleConfiguration config, TaskRuleGraph.Row row, DateTimeOffset now)
         => config.Escalation is { } escalation && escalation.Conditions.All(c => TaskRuleGraph.Compare(row.Values.GetValueOrDefault(c.Field), c, now));
 
-    private static void ApplyEffects(SalesWorkItem item, TaskRuleConfiguration config, TaskRuleGraph.Row row, DateTimeOffset now)
+    private static void ApplyEffects(SalesWorkItem item, TaskRuleConfiguration config, TaskRuleGraph.Row row, TaskRuleGraph graph, DateTimeOffset now)
     {
         var escalation = IsEscalated(config, row, now) ? config.Escalation : null;
         item.PriorityScore = escalation?.Priority ?? config.Priority;
         item.RequiresApproval = escalation?.RequiresApproval ?? config.RequiresApproval;
         // Acquisition ownership is determined later by task distribution, never by the CRM target.
         if (!TaskRuleEngine.UsesAcquisitionPool(config))
-            item.OwnerId = row.Source == "owner" ? row.Id : row.GuidValue("ownerId");
+            item.OwnerId = graph.WorkItemOwnerId(row);
         item.UpdatedAt = now;
     }
 }

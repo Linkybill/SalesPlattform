@@ -49,7 +49,7 @@ internal static class CrmImportedTaskService
             var targetId = relation?.TargetId ?? activity.Id;
             var primary = work.Relations.FirstOrDefault(r => r.RelationRole == "primary");
             if (primary is null)
-                work.Relations.Add(new SalesWorkItemRelation { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId,
+                db.SalesWorkItemRelations.Add(new SalesWorkItemRelation { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId,
                     WorkItemId = work.Id, TargetType = targetType, TargetId = targetId, RelationRole = "primary" });
             else { primary.TargetType = targetType; primary.TargetId = targetId; }
             if (!assignments.TryGetValue(work.Id, out var assignment))
@@ -61,11 +61,14 @@ internal static class CrmImportedTaskService
                 db.SalesTaskAssignments.Add(assignment);
                 assignments.Add(work.Id, assignment);
             }
-            var matches = mappings.Where(m => m.OwnerId == activity.OwnerId).ToArray();
-            assignment.MembershipId = activity.OwnerId is Guid owner && activeOwners.Contains(owner) && matches.Length == 1
-                && matches[0].MembershipId is Guid member && member != Guid.Empty ? member : null;
-            assignment.AssignmentOwnerId = activity.OwnerId;
-            assignment.AssignmentIssue = assignment.MembershipId is null ? "CRM-Aufgabe ohne eindeutige Benutzerzuordnung" : null;
+            if (!completed || assignment.MembershipId is null)
+            {
+                var matches = mappings.Where(m => m.OwnerId == activity.OwnerId).ToArray();
+                assignment.MembershipId = activity.OwnerId is Guid owner && activeOwners.Contains(owner) && matches.Length == 1
+                    && matches[0].MembershipId is Guid member && member != Guid.Empty ? member : null;
+                assignment.AssignmentOwnerId = activity.OwnerId;
+                assignment.AssignmentIssue = assignment.MembershipId is null ? "CRM-Aufgabe ohne eindeutige Benutzerzuordnung" : null;
+            }
             assignment.Title = work.Title;
             assignment.TargetType = targetType;
             assignment.TargetId = targetId;

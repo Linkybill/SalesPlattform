@@ -82,6 +82,12 @@ jobs:
           dotnet restore tests/Reports/Reports.csproj --configfile backend/NuGet.Config
           dotnet build tests/Reports/Reports.csproj -c Release --no-restore --warnaserror
           dotnet run --project tests/Reports/Reports.csproj -c Release --no-build --no-restore
+      # Start with the prior Sales schema and check the upgrade before another suite migrates it.
+      - name: Task rule PostgreSQL regression checks
+        run: |
+          dotnet restore tests/TaskRules/TaskRules.csproj --configfile backend/NuGet.Config
+          dotnet build tests/TaskRules/TaskRules.csproj -c Release --no-restore --warnaserror
+          dotnet run --project tests/TaskRules/TaskRules.csproj -c Release --no-build --no-restore
       - name: Sales Strategy MCP and Agent Framework checks
         env:
           SALES_CHAT_TEST_POSTGRES: Host=127.0.0.1;Port=55441;Database=sales_rules_test;Username=postgres;Password=synthetic-rules-test
@@ -92,11 +98,6 @@ jobs:
       - name: Frontend typecheck and production build
         working-directory: frontend
         run: npm ci --no-audit --no-fund && npm run lint && npm run build
-      - name: Task rule PostgreSQL regression checks
-        run: |
-          dotnet restore tests/TaskRules/TaskRules.csproj --configfile backend/NuGet.Config
-          dotnet build tests/TaskRules/TaskRules.csproj -c Release --no-restore --warnaserror
-          dotnet run --project tests/TaskRules/TaskRules.csproj -c Release --no-build --no-restore
       - name: Daily CRM usage aggregation checks
         # Compile the real Npgsql query without live database access.
         run: |

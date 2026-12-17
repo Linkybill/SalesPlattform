@@ -1,5 +1,15 @@
 # Ziel-Datenmodell der SalesPlattform
 
+## 17.12.2026 · Zuweisungen unabhängiger Aufgaben
+
+Die Migration `20261217013000_AllowAssignmentsForIndependentTasks` ersetzt
+den eindeutigen Index nach Mandant, Tag und Ziel durch einen Suchindex.
+Der eindeutige Index nach Mandant und WorkItemId schützt weiterhin jede
+einzelne Aufgabe. So lassen sich mehrere unabhängige Aufgaben am selben
+Kontakt und Tag verteilen. Bestehende Aufgaben und Zuweisungen bleiben
+erhalten. Sobald mehrere solche Zuweisungen vorliegen, lässt sich die frühere
+Eindeutigkeitsregel erst nach fachlicher Klärung wieder herstellen.
+
 ## Abgleich 02.12.2026: Rollen, Zeitraumziele und Historiengrenze
 
 - sales_task_roles: zentrale mandantenbezogene Rollen mit Name, normalisiertem Namen und Revision.
@@ -36,8 +46,8 @@ persönliches Ziel oder einen Zeitraum mit Empfängern und kopierten Tagesmengen
 Bei Änderungen schützt eine Revision vor veralteten Bearbeitungen. Ein
 Deaktivierungszeitpunkt erhält den Eintrag im Verlauf. `sales_task_assignments` hält Benutzer,
 Quellvorgang, Aufgabentyp, Branche, Zieldatensatz und Zuweisungsdatum fest.
-Eindeutige Indizes und ein Tenant-Lock verhindern doppelte Zuweisungen bei
-Parallelität. Ein bestehender offener Auftrag reserviert seinen Zielvorgang.
+Ein eindeutiger Index je Aufgabe und ein Tenant-Lock verhindern doppelte
+Zuweisungen bei Parallelität.
 
 ## Ergänzung Aufgabenzielprofile (26.11.2026)
 

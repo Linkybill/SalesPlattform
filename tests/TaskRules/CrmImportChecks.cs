@@ -37,9 +37,11 @@ internal static class CrmImportChecks
         await db.SaveChangesAsync();
         await CrmImportedTaskService.ReconcileAsync(db, mapping, now, default);
         check(work.Status == "completed" && assignment.CrmCompletedAt is not null, "CRM completion updates the imported task.");
+        await CrmImportedTaskService.ReconcileAsync(db, [new(owner.Id, Guid.NewGuid(), null)], now, default);
+        check(assignment.MembershipId == member, "A subsequent mapping change preserves the completed task's assignee.");
         // Two different CRM tasks can refer to the same customer on the same import day.
         var customerId = Guid.NewGuid();
-        activity.Relations.Add(new SalesActivityRelation { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId,
+        db.SalesActivityRelations.Add(new SalesActivityRelation { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId,
             ActivityId = activity.Id, TargetType = "customer", TargetId = customerId, RelationRole = "primary" });
         var secondActivity = new SalesActivity { Id = Guid.NewGuid(), TenantId = db.CurrentTenantId,
             ActivityType = "task", Subject = "Second CRM task", OwnerId = owner.Id, OccurredAt = now };

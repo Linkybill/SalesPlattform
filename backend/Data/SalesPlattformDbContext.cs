@@ -409,8 +409,7 @@ public sealed class SalesPlattformDbContext(DbContextOptions<SalesPlattformDbCon
         Table<SalesOwnershipReconciliation>(modelBuilder, "sales_ownership_reconciliation")
             .HasIndex(p => p.TenantId).IsUnique();
         assignment.HasIndex(p => new { p.TenantId, p.WorkItemId }).IsUnique();
-        assignment.HasIndex(p => new { p.TenantId, p.AssignedOn, p.TargetType, p.TargetId }).IsUnique()
-            .HasFilter("\"RuleScope\" IS DISTINCT FROM 'crm'");
+        assignment.HasIndex(p => new { p.TenantId, p.AssignedOn, p.TargetType, p.TargetId });
         assignment.HasIndex(p => new { p.TenantId, p.MembershipId, p.AssignedOn });
         owner.Property(item => item.DisplayName).HasMaxLength(300).IsRequired();
         owner.Property(item => item.Email).HasMaxLength(320);

@@ -23,6 +23,15 @@ internal sealed class TaskRuleGraph
     internal Dictionary<string, Row[]> Rows { get; } = [];
     private readonly Dictionary<(string Source, Guid Id), Row> byId = [];
     private readonly HashSet<(string From, Guid FromId, string To, Guid ToId)> relations = [];
+
+    internal Guid? WorkItemOwnerId(Row row)
+    {
+        if (row.Source == "owner") return row.Id;
+        if (row.GuidValue("ownerId") is Guid ownerId) return ownerId;
+        return row.Source == "contract" && row.GuidValue("customerId") is Guid customerId
+            && byId.TryGetValue(("customer", customerId), out var customer) ? customer.GuidValue("ownerId") : null;
+    }
+
     internal static async Task<TaskRuleGraph> LoadAsync(SalesPlattformDbContext db, DateTimeOffset now, CancellationToken ct)
     {
         var graph = new TaskRuleGraph();

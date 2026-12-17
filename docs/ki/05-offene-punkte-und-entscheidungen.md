@@ -1,5 +1,14 @@
 # Offene Punkte, Entscheidungen und Status
 
+## 17.12.2026 · PostgreSQL-Abgleich für Aufgabenverteilung
+
+Der Suchindex für Zuweisungen am gleichen Ziel und Tag erlaubt mehrere
+unabhängige Aufgaben. Die Eindeutigkeit pro Aufgabe bleibt bestehen. Der
+CRM-Abgleich ergänzt fehlende Aufgabenverknüpfungen als neue Zeilen und
+bewahrt vorhandene Zuständigkeiten abgeschlossener CRM-Aufgaben. Vertragsaufgaben
+verwenden den aktuellen Kundenbesitzer, wenn am Vertrag keiner hinterlegt ist.
+Die Migration wird beim nächsten Sales-Rollout angewendet.
+
 ## 17.12.2026 · Wochenübersicht für Vertrieb und Vertretung
 
 **Lokal umgesetzt. Ausrollung offen.**
