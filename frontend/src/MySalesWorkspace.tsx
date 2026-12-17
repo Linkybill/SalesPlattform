@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useApplicationContext } from '@hammer2fall/identity-platform-react'
-import { personalCustomersRoute, personalDayRoute, personalNumbersRoute, personalWeekRoute } from './salesRoutes'
+import { personalCustomersRoute, personalSalesRoutes } from './salesRoutes'
 import { salesUserKey } from './salesUserKey'
 import { safeCrmUrl } from './ReportEvidence'
 import './mySalesWorkspace.css'
@@ -27,8 +27,17 @@ export function MySalesWorkspace({ initialView }: { initialView: View }) {
 }
 
 function TopTabs({ active, date }: { active: View; date?: string }) {
-  const tabs: [string, string, string][] = [['Mein Tag',personalDayRoute,'my-day'],['Meine Woche',personalWeekRoute,'my-week'],['Meine Kunden',personalCustomersRoute,'my-customers'],['Meine Zahlen',personalNumbersRoute,'my-numbers']]
-  return <nav className="personal-top-tabs" aria-label="Persönlicher Bereich">{tabs.map(([name,href,key])=><a key={key} href={href} aria-current={active===key?'page':undefined} onClick={e=>{e.preventDefault();history.pushState(null,'',href);dispatchEvent(new PopStateEvent('popstate'))}}>{name}</a>)}{active==='my-day'&&<time>{new Intl.DateTimeFormat('de-DE',{weekday:'short',day:'2-digit',month:'2-digit'}).format(date?new Date(`${date}T12:00:00`):new Date())}</time>}</nav>
+  return <nav className="personal-top-tabs" aria-label="Persönlicher Bereich">
+    {personalSalesRoutes.map(({ id, route, title }) => <a key={id} href={route} aria-current={active === id ? 'page' : undefined}
+      onClick={event => {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+        event.preventDefault()
+        window.history.pushState(null, '', route)
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      }}>{title}</a>)}
+    {active === 'my-day' && <time>{new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' })
+      .format(date ? new Date(`${date}T12:00:00`) : new Date())}</time>}
+  </nav>
 }
 function Ready({ tenant, user, children }: { tenant: string | null; user: ReturnType<typeof useApplicationContext>['user']; children: React.ReactNode }) {
   return !tenant || !user ? <p>Bitte anmelden und einen Mandanten auswählen.</p> : <>{children}</>

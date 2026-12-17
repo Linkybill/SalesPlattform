@@ -45,13 +45,16 @@ test('top-level routes start with personal workspace and old sales links remain 
   globalThis.window = { location: { origin: 'https://sales.example' } }
   for (const root of ['/', '/tenant-id']) {
     const routes = load('salesRoutes.tsx', { './identityPlatformConfig': { tenantApplicationPath: { routerBasePath: root } } })
-    assert.deepEqual(routes.salesRoutes.slice(0, 7).map(r => r.title), ['Mein Tag', 'Meine Woche', 'Meine Kunden', 'Meine Zahlen', 'Meine Aufgaben', 'Arbeit', 'Steuerung'])
+    assert.deepEqual(routes.salesRoutes.slice(0, 8).map(r => r.title), ['Mein Tag', 'Meine Woche', 'Teamwoche', 'Meine Kunden', 'Meine Zahlen', 'Meine Aufgaben', 'Arbeit', 'Steuerung'])
     assert.equal(routes.resolveSalesRoute(root), 'my-day')
     const base = root === '/' ? '' : root
     assert.equal(routes.canonicalSalesEntryPath(root), `${base}/my-day`)
     assert.equal(routes.resolveSalesRoute(`${base}/my-day`), 'my-day')
     assert.equal(routes.resolveSalesRoute(`${base}/my-week`), 'my-week')
+    assert.equal(routes.salesRoutes.find(route => route.id === 'team-week').route, `${base}/team-week`)
+    assert.equal(routes.resolveSalesRoute(`${base}/team-week/`), 'team-week')
     assert.equal(routes.resolveSalesRoute(`${base}/my-week/team`), 'team-week')
+    assert.equal(routes.canonicalSalesEntryPath(`${base}/my-week/team/`), `${base}/team-week`)
     assert.equal(routes.resolveSalesRoute(`${base}/my-customers`), 'my-customers')
     assert.equal(routes.resolveSalesRoute(`${base}/my-customers/leads`), 'my-customers')
     assert.equal(routes.resolveSalesRoute(`${base}/my-numbers`), 'my-numbers')

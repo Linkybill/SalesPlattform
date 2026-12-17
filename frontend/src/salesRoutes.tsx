@@ -6,15 +6,23 @@ export const usageRoute = `${applicationRouteBase === '/' ? '' : applicationRout
 export const strategyRoute = `${applicationRouteBase === '/' ? '' : applicationRouteBase}/strategy`
 export const personalDayRoute = `${applicationRouteBase === '/' ? '' : applicationRouteBase}/my-day`
 export const personalWeekRoute = `${applicationRouteBase === '/' ? '' : applicationRouteBase}/my-week`
-export const teamWeekRoute = `${personalWeekRoute}/team`
+export const teamWeekRoute = `${applicationRouteBase === '/' ? '' : applicationRouteBase}/team-week`
+const legacyTeamWeekRoute = `${personalWeekRoute}/team`
 export const personalCustomersRoute = `${applicationRouteBase === '/' ? '' : applicationRouteBase}/my-customers`
 export const personalNumbersRoute = `${applicationRouteBase === '/' ? '' : applicationRouteBase}/my-numbers`
 
+const personalSalesRoles = ['sales-user', 'sales-manager', 'sales-management', 'sales-backoffice'] as const
+
+export const personalSalesRoutes = [
+  { id: 'my-day', route: personalDayRoute, title: 'Mein Tag', icon: <WorklistIcon />, visibleForRoles: personalSalesRoles },
+  { id: 'my-week', route: personalWeekRoute, title: 'Meine Woche', icon: <WorklistIcon />, visibleForRoles: personalSalesRoles },
+  { id: 'team-week', route: teamWeekRoute, title: 'Teamwoche', icon: <TeamsIcon />, visibleForRoles: personalSalesRoles },
+  { id: 'my-customers', route: personalCustomersRoute, title: 'Meine Kunden', icon: <TeamsIcon />, visibleForRoles: personalSalesRoles },
+  { id: 'my-numbers', route: personalNumbersRoute, title: 'Meine Zahlen', icon: <UsageIcon />, visibleForRoles: personalSalesRoles },
+] as const satisfies readonly UserAuthorisationRoute[]
+
 export const salesRoutes: readonly UserAuthorisationRoute[] = [
-  { id: 'my-day', route: personalDayRoute, title: 'Mein Tag', icon: <WorklistIcon />, visibleForRoles: ['sales-user', 'sales-manager', 'sales-management', 'sales-backoffice'] },
-  { id: 'my-week', route: personalWeekRoute, title: 'Meine Woche', icon: <WorklistIcon />, visibleForRoles: ['sales-user', 'sales-manager', 'sales-management', 'sales-backoffice'] },
-  { id: 'my-customers', route: personalCustomersRoute, title: 'Meine Kunden', icon: <TeamsIcon />, visibleForRoles: ['sales-user', 'sales-manager', 'sales-management', 'sales-backoffice'] },
-  { id: 'my-numbers', route: personalNumbersRoute, title: 'Meine Zahlen', icon: <UsageIcon />, visibleForRoles: ['sales-user', 'sales-manager', 'sales-management', 'sales-backoffice'] },
+  ...personalSalesRoutes,
   {
     id: 'my-tasks',
     route: `${applicationRouteBase === '/' ? '' : applicationRouteBase}/my-tasks`,
@@ -93,10 +101,12 @@ export const salesRoutes: readonly UserAuthorisationRoute[] = [
 
 export type SalesRouteId = 'my-day' | 'my-week' | 'team-week' | 'my-customers' | 'my-numbers' | 'my-tasks' | 'dashboard' | 'worklist' | 'import' | 'usage' | 'dashboard-layout' | 'teams' | 'task-goal-profiles' | 'task-rules' | 'strategy' | 'owner-mappings'
 
-// Keep the default a sibling path so the shell highlights only one entry.
+// Use sibling paths so the shell highlights only one entry.
 export function canonicalSalesEntryPath(pathname: string): string {
-  return normalizePathname(pathname) === normalizePathname(applicationRouteBase)
-    ? salesRoutes.find(route => route.id === 'my-day')!.route : pathname
+  const path = normalizePathname(pathname)
+  if (path === applicationRouteBase) return personalDayRoute
+  if (path === legacyTeamWeekRoute) return teamWeekRoute
+  return pathname
 }
 
 export function resolveSalesRoute(pathname: string): SalesRouteId {
@@ -107,7 +117,7 @@ export function resolveSalesRoute(pathname: string): SalesRouteId {
   if (currentPath === normalizePathname(applicationRouteBase)) return 'my-day'
   if (currentPath === normalizePathname(personalDayRoute)) return 'my-day'
   if (currentPath === normalizePathname(personalWeekRoute)) return 'my-week'
-  if (currentPath === normalizePathname(teamWeekRoute)) return 'team-week'
+  if (currentPath === teamWeekRoute || currentPath === legacyTeamWeekRoute) return 'team-week'
   if (currentPath === normalizePathname(personalCustomersRoute) || currentPath.startsWith(`${normalizePathname(personalCustomersRoute)}/`)) return 'my-customers'
   if (currentPath === normalizePathname(personalNumbersRoute)) return 'my-numbers'
   const myTasksPath = normalizePathname(salesRoutes.find(route => route.id === 'my-tasks')!.route)
