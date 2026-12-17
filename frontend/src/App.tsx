@@ -11,6 +11,8 @@ import { TaskRulesPage } from './TaskRulesPage'
 import { OwnerMappingPage } from './OwnerMappingPage'
 import { SalesStrategyPage, SalesChatWidget, type ModelStatus } from './SalesStrategyPage'
 import { resolveSalesRoute } from './salesRoutes'
+import { MySalesWorkspace } from './MySalesWorkspace'
+import { SalesWeekPage } from './SalesWeekPage'
 import { useApplicationContext } from '@hammer2fall/identity-platform-react'
 
 function App() {
@@ -57,6 +59,8 @@ function TenantApp() {
 }
 
 function SalesPage({ route }: { route: ReturnType<typeof resolveSalesRoute> }) {
+  if (route === 'my-day' || route === 'my-customers' || route === 'my-numbers') return <MySalesWorkspace initialView={route} />
+  if (route === 'my-week' || route === 'team-week') return <SalesWeekPage key={route} teamView={route === 'team-week'} />
   if (route === 'dashboard-layout') return <DashboardLayoutPage />
   if (route === 'import') return <ImportPage />
   if (route === 'usage') return <UsagePage />

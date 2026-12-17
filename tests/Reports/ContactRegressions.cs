@@ -85,19 +85,16 @@ public static class ContactRegressions
             ((IPlatformTenantDbContext)other).SetPlatformTenant(otherTenant, true);
             Check((await other.SalesCustomers.SingleAsync()).LastContactAt == now, "Repair must not modify another tenant's contact markers.");
         }
-        var worklist = new WorklistService(null!, null!, null!);
-        typeof(WorklistService).GetField("activeContext", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(worklist, db);
-        var ruleConstructor = typeof(SalesRuleConfiguration).GetConstructors().Single(c => c.GetParameters().Length > 1);
-        var configuration = (SalesRuleConfiguration)ruleConstructor.Invoke(ruleConstructor.GetParameters()
-            .Select(parameter => parameter.ParameterType == typeof(decimal) ? (object)0m : 90).ToArray());
         async Task<Guid[]> DormantTargets()
         {
-            var method = typeof(WorklistService).GetMethod("FindCandidatesAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var task = (Task)method.Invoke(worklist, [now, null, configuration, CancellationToken.None])!;
-            await task;
-            return ((System.Collections.IEnumerable)task.GetType().GetProperty("Result")!.GetValue(task)!)
-                .Cast<object>().Where(candidate => (string)candidate.GetType().GetProperty("RuleCode")!.GetValue(candidate)! == "R-07")
-                .Select(candidate => (Guid)candidate.GetType().GetProperty("TargetId")!.GetValue(candidate)!).ToArray();
+            var staleContact = new TaskRuleCondition("lastContact", "olderThan", "90");
+            var customerMatches = await TaskRuleEngine.Query(db,
+                new TaskRuleConfiguration("customer", "acquisition", 90, [[staleContact]]), now)
+                .Select(candidate => candidate.Id).ToArrayAsync();
+            var leadMatches = await TaskRuleEngine.Query(db,
+                new TaskRuleConfiguration("lead", "acquisition", 90, [[staleContact]]), now)
+                .Select(candidate => candidate.Id).ToArrayAsync();
+            return [.. customerMatches, .. leadMatches];
         }
         var dormant = await DormantTargets();
         Check(dormant.Contains(customer.Id) && dormant.Contains(lead.Id), "The actual R-07 evaluator must recover old customers and leads after repair.");

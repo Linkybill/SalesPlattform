@@ -32,6 +32,7 @@
     <EmbeddedResource Include="RuleArtifacts/task-rules.defaults.json" />
     <Content Update="RuleArtifacts/task-rules.defaults.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="SalesStrategy.Checks" />
+    <InternalsVisibleTo Include="Reports" />
     <InternalsVisibleTo Include="TaskRules" />
     <InternalsVisibleTo Include="ZohoWebhook" />
   </ItemGroup>

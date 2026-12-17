@@ -27,6 +27,7 @@ geben, ersetzen aber nicht die Fachquelle unter `docs/pflichtenheft/`.
 | [09-deployment-und-betriebsstand.md](./09-deployment-und-betriebsstand.md) | Rolloutbelege und davon getrennter lokaler Prüfstand |
 | [10-report-screenshot-abgleich.md](./10-report-screenshot-abgleich.md) | Ausgangsbefund der Originalscreenshots |
 | [11-report-umsetzungsstand.md](./11-report-umsetzungsstand.md) | Reportkatalog, UI-Einstiege, Berechnungen und Datenvoraussetzungen |
+| [12-aufgabenpaket-luna-mitarbeiteransichten.md](./12-aufgabenpaket-luna-mitarbeiteransichten.md) | Persönlicher Einstieg: Anforderungen, Umsetzung, lokale Prüfungen, Belege und offene Abnahme |
 
 ## Pflegeprinzip
 

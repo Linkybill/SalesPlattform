@@ -1,5 +1,16 @@
 # Rollen, Ansichten und Berechtigungen
 
+## 17.12.2026 · Meine Woche und Teamwoche
+
+„Meine Woche“ steht neben „Mein Tag“. Der Wechsel zur „Teamwoche“ liegt in
+der Wochenansicht. Beide API-Routen erfordern eine Sales-Rolle im aktiven
+Mandanten und lösen die aktuelle Plattformmitgliedschaft serverseitig auf.
+Die Teamwoche erlaubt die Auswahl unter den aktiven Vertriebsteams der
+eigenen Mitgliedschaft. Die Wochenabfrage beschränkt Aufgaben auf die
+Mitgliedschaften des gewählten Teams und CRM-Aktivitäten auf deren eindeutig
+zugeordnete aktive CRM-Besitzer. Die Filterung nach Mitarbeitenden erfolgt
+innerhalb des bereits freigegebenen Teams.
+
 ## Abgleich 02.12.2026: Herkunft je Zuweisung bleibt offen
 
 Zentrale Rollenliste und Zuordnung per ID an Mitarbeitern, Profilen sowie Zeitraumzielen sind implementiert. Die Rollenwahl am Zeitraumziel steuert Priorität und einmalige Rückgabe in den Pool. Neu besprochen, noch nicht umgesetzt: pro Zuweisung explizite Quellenart (Rollenprofil/persönliches Ziel/Zeitraumziel/manuell/CRM), Quellen-ID und damalige Revision, damalige Rolle sowie Beginn/Ende und Grund. Aktuell existieren Filtercode, PlanId und Entzugsereignisse; die alte Zuweisungszeile wird beim Zeitraum-Entzug entfernt. Eine vollständige historische Anzeige ist daher nicht vorhanden.

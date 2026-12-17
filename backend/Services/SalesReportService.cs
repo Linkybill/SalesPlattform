@@ -548,7 +548,7 @@ public sealed partial class SalesReportService(
     private static string PaceStatus(decimal pace)
         => pace >= 5 ? "Vor Plan" : pace >= -5 ? "Im Plan" : pace >= -15 ? "Rückstand" : "Kritisch";
 
-    private static string AppointmentState(string? status)
+    internal static string AppointmentState(string? status)
     {
         var value = (status ?? "planned").Trim().ToLowerInvariant();
         if (value.Contains("not held") || value.Contains("nicht stattgefunden")) return "no-show";

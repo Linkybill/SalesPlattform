@@ -1,5 +1,56 @@
 # Offene Punkte, Entscheidungen und Status
 
+## 17.12.2026 · Wochenübersicht für Vertrieb und Vertretung
+
+**Lokal umgesetzt. Ausrollung offen.**
+
+„Meine Woche“ zeigt offene zugewiesene Aufgaben, geplante Anrufe und Termine
+der aktuellen Kalenderwoche von Montag bis Sonntag in Europe/Berlin. Ältere
+offene Aufgaben und Aufgaben ohne Datum bleiben zusätzlich in der Übersicht
+sichtbar. Zurückgestellte Aufgaben erscheinen am wirksamen Planungstag.
+
+„Teamwoche“ zeigt dieselben Daten für aktive Vertriebsteams, denen die
+angemeldete Person angehört. Team und zuständige Person sind auswählbar.
+Aufgaben folgen der Plattformzuweisung, Anrufe und Termine der eindeutigen
+aktiven CRM-Besitzerzuordnung. Vorhandene CRM-Links öffnen die Vorgänge für
+die Bearbeitung mit den dort erteilten Rechten. Die Übersicht dient der
+Abstimmung einer Vertretung, die Zuständigkeit wird über die bestehenden
+Abläufe geändert.
+
+Backend- und Frontend-Build, Navigationstests und der Chrome-Test für
+Wochenansichten, Wechsel, Filter und Mobilansicht sind erfolgreich.
+Die Wochenabfragen wurden zusätzlich auf einer isolierten PostgreSQL-17-
+Datenbank mit synthetischen Teams und Mandanten geprüft.
+
+## 13.12.2026 · Persönlicher Einstieg für alle Sales-Mitarbeiter
+
+**Lokal umgesetzt, nicht ausgerollt.** Aus dem Auftrag und den vier Abbildungen in
+`Salesplattform.docx` ergibt sich das [Aufgabenpaket für Luna](12-aufgabenpaket-luna-mitarbeiteransichten.md).
+Links beginnen „Mein Tag“ (Start), „Meine Kunden“ und „Meine Zahlen“. Alle
+bisherigen Menüpunkte einschließlich „Meine Aufgaben“ bleiben in ihrer
+bisherigen Reihenfolge und mit denselben Rechten dahinter. Die spätere
+Bereinigung ist ein eigener Auftrag. Persönliche Ansichten bleiben auch für
+die Leitung auf die eigene Person beschränkt. Die bestehenden Teamansichten
+und Reports behalten ihre bisherigen Berechtigungen.
+
+Die getrennten Bestandskunden- und Leadlisten, persönlicher Tagesfortschritt,
+Aktenverlauf, Ziel-Pace und sechs Kennzahlen sind implementiert. Die persönlichen
+API-Routen verlangen `sales-access`; Datenabfragen nutzen die aktuelle
+Mitgliedschaft und eindeutige aktive primäre CRM-Besitzerzuordnungen. Der lokale
+Frontend-/Backendbuild sowie Navigation, Aufgabenfeedback und ein synthetischer
+Browserlauf für persönliche Ansichten sind bestanden. Die Prüfungen und vier
+Bildbelege sind im Aufgabenpaket aufgeführt. Die synthetische Browserfixture
+belegt keine isolierte Backend-/Datenbankabnahme zwischen zwei Memberships und
+Mandanten; diese Rechteabnahme bleibt offen.
+
+Offen sind die fachliche Berechtigung für „Klären / Lead“, ein verbindlicher
+Wert für Inbound-Herkunft sowie passende Zielarten für gewonnene Abschlüsse und
+Terminwochenziele und die historische Termin-zu-Abschluss-Quote. Fehlen diese
+Daten, weist die persönliche Ansicht die Werte als nicht verfügbar aus. Der
+Dokumenttext verlangt getrennte Listen und hat Vorrang vor der gemischten
+Beispieltabelle. Es wurden keine Rollen, Regeln, CRM-Daten oder produktiven
+Einstellungen geändert; kein Deployment. Details: [Aufgabenpaket](12-aufgabenpaket-luna-mitarbeiteransichten.md).
+
 ## Offen zum 02.12.2026: Vollständige Zuweisungshistorie
 
 Der Benutzer hat angesprochen, dass pro Aufgabe nachvollziehbar sein muss, wodurch sie verteilt wurde. Diskutierter Vorschlag, noch nicht implementiert: Aufgabenherkunft (erzeugender Filter) von Zuweisungsherkunft trennen. Jede Zuweisung bekommt Quellenart, Quellen-ID und Revision, damalige Rolle, Empfänger, Beginn und Ende sowie Entzugsgrund. Rückgabe in den Pool beendet eine historische Zuweisung; spätere Verteilung erzeugt einen neuen Historieneintrag, ohne frühere Einträge zu verlieren.

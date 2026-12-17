@@ -151,6 +151,8 @@ builder.Services.AddScoped<TaskGoalProfileService>();
 builder.Services.AddDataProtection();
 builder.Services.AddScoped<TaskRuleService>();
 builder.Services.AddScoped<SalesTaskPlanningService>();
+builder.Services.AddScoped<PersonalSalesWorkspaceService>();
+builder.Services.AddScoped<SalesWeekService>();
 builder.Services.AddSalesStrategy();
 builder.Services.AddScoped<SalesReportService>();
 builder.Services.AddScoped<SalesSnapshotService>();
@@ -207,6 +209,7 @@ app.MapSalesTeamEndpoints();
 app.MapTaskGoalProfileEndpoints();
 app.MapTaskRuleEndpoints();
 app.MapSalesTaskPlanningEndpoints();
+app.MapPersonalSalesWorkspaceEndpoints();
 app.MapSalesStrategy();
 
 app.MapGet("/api/reports/dashboard", async (

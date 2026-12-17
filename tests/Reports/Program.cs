@@ -164,7 +164,9 @@ Check(Build(new() { ["Contracts"] = new[] { contract } }).Metrics["expiring"].Va
 var restricted = Build(new() { ["Deals"] = new[] { september }, ["Appointments"] = new[] { missed } }, sales: false, cleanup: false);
 Check(!restricted.Metrics.ContainsKey("won") && !restricted.Metrics.ContainsKey("meetings:week") && !restricted.Metrics.ContainsKey("quality-total"), "Evidence must honor the same report permissions.");
 Check(restricted.Metrics.Keys.All(k => !k.StartsWith("customer:") && !k.StartsWith("product:")), "Restricted report details cannot be exposed under alternate keys.");
-Console.WriteLine($"Report evidence: {assertions} assertions passed; no database or CRM writes.");
+PersonalSalesWorkspaceChecks.Run(Check);
+await SalesWeekChecks.RunAsync(Check, args.Contains("--week-postgres"));
+Console.WriteLine($"Report evidence and sales workspace: {assertions} assertions passed with synthetic data.");
 
 await ContactRegressions.Run();
 await AdditionalReportRegressions.Run();

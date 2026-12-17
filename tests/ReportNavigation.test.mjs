@@ -41,14 +41,21 @@ test('four work themes cover all existing rules once; reports stay under Steueru
   assert.equal(new Set(grouped).size, grouped.length)
 })
 
-test('top-level routes start with Meine Aufgaben; tenant root and old worklist links work', () => {
+test('top-level routes start with personal workspace and old sales links remain available', () => {
   globalThis.window = { location: { origin: 'https://sales.example' } }
   for (const root of ['/', '/tenant-id']) {
     const routes = load('salesRoutes.tsx', { './identityPlatformConfig': { tenantApplicationPath: { routerBasePath: root } } })
-    assert.deepEqual(routes.salesRoutes.slice(0, 3).map(r => r.title), ['Meine Aufgaben', 'Arbeit', 'Steuerung'])
-    assert.equal(routes.resolveSalesRoute(root), 'my-tasks')
+    assert.deepEqual(routes.salesRoutes.slice(0, 7).map(r => r.title), ['Mein Tag', 'Meine Woche', 'Meine Kunden', 'Meine Zahlen', 'Meine Aufgaben', 'Arbeit', 'Steuerung'])
+    assert.equal(routes.resolveSalesRoute(root), 'my-day')
     const base = root === '/' ? '' : root
-    assert.equal(routes.canonicalSalesEntryPath(root), `${base}/my-tasks`)
+    assert.equal(routes.canonicalSalesEntryPath(root), `${base}/my-day`)
+    assert.equal(routes.resolveSalesRoute(`${base}/my-day`), 'my-day')
+    assert.equal(routes.resolveSalesRoute(`${base}/my-week`), 'my-week')
+    assert.equal(routes.resolveSalesRoute(`${base}/my-week/team`), 'team-week')
+    assert.equal(routes.resolveSalesRoute(`${base}/my-customers`), 'my-customers')
+    assert.equal(routes.resolveSalesRoute(`${base}/my-customers/leads`), 'my-customers')
+    assert.equal(routes.resolveSalesRoute(`${base}/my-numbers`), 'my-numbers')
+    assert.equal(routes.resolveSalesRoute(`${base}/my-tasks`), 'my-tasks')
     assert.equal(routes.canonicalSalesEntryPath(`${base}/auth/callback`), `${base}/auth/callback`)
     assert.equal(routes.canonicalSalesEntryPath(`${base}/reports`), `${base}/reports`)
     for (const [route, expected] of [['worklist', 'worklist'], ['reports', 'dashboard'], ['teams', 'teams'], ['task-goal-profiles', 'task-goal-profiles'], ['settings/dashboard', 'dashboard-layout'], ['import', 'import'], ['usage', 'usage']]) {
@@ -60,7 +67,7 @@ test('top-level routes start with Meine Aufgaben; tenant root and old worklist l
     const html = renderToStaticMarkup(React.createElement(tabs.DashboardNavigation, { area: 'worklist', activeKey: 'followups' }))
     assert.equal((html.match(/aria-current="page"/g) ?? []).length, 1)
     assert.match(html, /aria-current="page">Wiedervorlagen/)
-    assert.equal((html.match(/<a /g) ?? []).length, 9)
+    assert.equal((html.match(/<a /g) ?? []).length, 11)
   }
 })
 

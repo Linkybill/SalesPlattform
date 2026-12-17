@@ -1,0 +1,230 @@
+.sales-page.sales-week {
+  width: min(1120px, calc(100% - 32px));
+  padding-top: 32px;
+}
+
+.sales-week-panel {
+  overflow: hidden;
+  background: var(--ip-surface, #14263b);
+  color: var(--ip-text, #d9e8f8);
+  border: 1px solid var(--ip-border, #294766);
+  border-radius: 16px;
+}
+
+.sales-week-tabs {
+  display: flex;
+  gap: 24px;
+  padding-inline: clamp(14px, 3vw, 28px);
+  border-bottom: 1px solid var(--ip-border, #294766);
+}
+
+.sales-week-tabs a {
+  padding: 16px 2px 13px;
+  border-bottom: 3px solid transparent;
+  color: var(--ip-muted, #9aaac0);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.sales-week-tabs a[aria-current="page"] {
+  border-bottom-color: var(--ip-accent, #71d9ec);
+  color: var(--ip-text, #d9e8f8);
+}
+
+.sales-week-header, .sales-week-team-tools, .sales-week-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  padding-inline: clamp(14px, 3vw, 28px);
+}
+
+.sales-week-header {
+  justify-content: space-between;
+  align-items: center;
+  padding-block: 22px;
+}
+
+.sales-week-header h1 {
+  margin: 0;
+  font-size: clamp(28px, 4vw, 38px);
+}
+
+.sales-week-header p {
+  margin: 5px 0 0;
+  color: var(--ip-muted, #9aaac0);
+}
+
+.sales-week-team-tools {
+  padding-bottom: 18px;
+}
+
+.sales-week-team-tools label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  width: min(100%, 260px);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.sales-week-team-tools select {
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--ip-border-strong, #466482);
+  border-radius: 8px;
+  background: var(--ip-surface-raised, #1b2c42);
+  color: inherit;
+  font: inherit;
+}
+
+.sales-week-filters {
+  gap: 7px;
+  padding-bottom: 18px;
+}
+
+.sales-week-filters button {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border: 1px solid var(--ip-border-strong, #466482);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+.sales-week-filters button[aria-pressed="true"] {
+  border-color: var(--ip-accent, #71d9ec);
+  background: var(--ip-surface-selected, #123b54);
+}
+
+.sales-week-filters span {
+  color: var(--ip-muted, #9aaac0);
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-week-agenda {
+  padding: 0 clamp(14px, 3vw, 28px) 25px;
+}
+
+.sales-week-day {
+  border-top: 1px solid var(--ip-border, #294766);
+}
+
+.sales-week-day header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 13px 10px;
+}
+
+.sales-week-day h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.sales-week-today, .sales-week-kind {
+  width: fit-content;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--ip-surface-selected, #123b54);
+  color: var(--ip-accent, #71d9ec);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.sales-week-kind.task {
+  background: var(--ip-surface-hover, #263c51);
+  color: var(--ip-text, #d9e8f8);
+}
+
+.sales-week-kind.call {
+  background: var(--ip-success-bg, #10372d);
+  color: var(--ip-success, #8ee4c6);
+}
+
+.sales-week-kind.appointment {
+  background: var(--ip-info-bg, #152c43);
+  color: var(--ip-info, #8fc8ff);
+}
+
+.sales-week-day ul {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.sales-week-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--ip-surface-inset, #0d2034);
+  overflow-wrap: anywhere;
+}
+
+.sales-week-entry-when {
+  display: grid;
+  gap: 5px;
+  flex: 0 0 118px;
+  color: var(--ip-muted, #9aaac0);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-week-entry-title {
+  flex: 1 1 230px;
+  min-width: 0;
+}
+
+.sales-week-entry-title p {
+  margin: 4px 0 0;
+  color: var(--ip-muted, #9aaac0);
+  font-size: 13px;
+  white-space: pre-line;
+}
+
+.sales-week-owner, .sales-week-empty-day, .sales-week-message {
+  color: var(--ip-muted, #9aaac0);
+  font-size: 13px;
+}
+
+.sales-week-owner {
+  flex: 0 1 185px;
+  min-width: 0;
+}
+
+.sales-week-crm {
+  color: var(--ip-accent, #71d9ec);
+  font-size: 13px;
+}
+
+.sales-week-empty-day {
+  margin: 0 0 12px;
+}
+
+.sales-week-message {
+  margin: 0 clamp(14px, 3vw, 28px) 18px;
+}
+
+.sales-week-warning {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--ip-warning-bg, #342c18);
+  color: var(--ip-warning, #f5d27b);
+}
+
+@media (max-width: 600px) {
+  .sales-page.sales-week { padding-top: 16px; }
+  .sales-week-entry { align-items: start; }
+  .sales-week-entry-title { flex-basis: 100%; }
+  .sales-week-owner { flex: 1 1 auto; }
+}

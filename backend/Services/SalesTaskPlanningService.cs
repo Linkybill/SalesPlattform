@@ -26,11 +26,15 @@ public sealed record AssignedSalesTask(Guid Id, string TaskType, string Title, s
     public bool IsRepresentation { get; init; }
     public string? TargetName { get; init; }
     public string? TargetType { get; init; }
+    public Guid TargetId { get; init; }
     public string? CustomerName { get; init; }
     public string? Phone { get; init; }
     public string? Email { get; init; }
     public string? OwnerName { get; init; }
     public DateTimeOffset? DueAt { get; init; }
+    public DateTimeOffset? AvailableFrom { get; init; }
+    public DateTimeOffset? SnoozedUntil { get; init; }
+    public decimal? PriorityScore { get; init; }
     public string? Description { get; init; }
     public string? Status { get; init; }
     public bool CanGiveFeedback { get; init; }
@@ -243,6 +247,7 @@ public sealed partial class SalesTaskPlanningService(PlatformTenantDbContextFact
             works.GetValueOrDefault(a.WorkItemId)?.Origin == "rule" ? works[a.WorkItemId].CompletedAt : a.CrmCompletedAt) { WorkItemId = a.WorkItemId, IsRepresentation = a.MembershipId != member,
                 RuleCode = AssignmentRuleCode(a, works.GetValueOrDefault(a.WorkItemId)?.SourceRuleCode),
                 TargetType = a.TargetType,
+                TargetId = a.TargetId,
                 TargetName = a.TargetType switch {
                     "customer" => customers.GetValueOrDefault(a.TargetId)?.Name,
                     "lead" => leads.GetValueOrDefault(a.TargetId)?.Name,
@@ -255,6 +260,9 @@ public sealed partial class SalesTaskPlanningService(PlatformTenantDbContextFact
                 Phone = leads.GetValueOrDefault(a.TargetId)?.Phone,
                 Email = leads.GetValueOrDefault(a.TargetId)?.Email,
                 DueAt = works.GetValueOrDefault(a.WorkItemId)?.DueAt,
+                AvailableFrom = works.GetValueOrDefault(a.WorkItemId)?.AvailableFrom,
+                SnoozedUntil = works.GetValueOrDefault(a.WorkItemId)?.SnoozedUntil,
+                PriorityScore = works.GetValueOrDefault(a.WorkItemId)?.PriorityScore,
                 OwnerName = works.GetValueOrDefault(a.WorkItemId)?.Owner?.DisplayName,
                 Description = works.GetValueOrDefault(a.WorkItemId)?.Reason,
                 Status = works.GetValueOrDefault(a.WorkItemId)?.Status,
