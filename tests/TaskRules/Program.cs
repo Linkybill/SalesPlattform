@@ -90,7 +90,8 @@ Check(await db.SalesWorkItemEvents.AnyAsync(e => e.WorkItemId == work.Id), "Crea
 var second = await TaskRuleService.SaveToDatabaseAsync(db, null, new("Überlappung", 0, configuration with { Priority = 10 }), "tester", default);
 var secondEntity = await db.SalesRuleDefinitions.SingleAsync(r => r.Id == second.Id);
 secondEntity.IsEnabled = true; await db.SaveChangesAsync();
-Check(await TaskRuleEngine.MaterializeAsync(db, now, default, new HashSet<string> { secondEntity.Code }) == 0, "Overlapping rule does not duplicate an active custom task.");
+Check(await TaskRuleEngine.MaterializeAsync(db, now, default, new HashSet<string> { secondEntity.Code }) == 1, "An independent matching rule creates its own task for the same deal.");
+Check(await TaskRuleEngine.MaterializeAsync(db, now, default, new HashSet<string> { secondEntity.Code }) == 0, "The second rule still deduplicates its own occurrence.");
 
 var member = Guid.NewGuid();
 db.SalesTaskGoalPlans.Add(new SalesTaskGoalPlan { Id = Guid.NewGuid(), TenantId = tenant, MembershipId = member,
@@ -140,10 +141,16 @@ var highEntity = await db.SalesRuleDefinitions.SingleAsync(r => r.Id == high.Id)
 highEntity.IsEnabled = true;
 db.SalesDeals.AddRange(Enumerable.Range(1, 501).Select(i => Deal($"Stapel {i}")));
 await db.SaveChangesAsync();
-Check(await TaskRuleEngine.MaterializeAsync(db, now, default, new HashSet<string> { highEntity.Code, secondEntity.Code }) == 500, "Creation is bounded to 500 tasks per rule and run.");
-Check(!await db.SalesWorkItems.AnyAsync(w => w.SourceRuleCode == secondEntity.Code), "Lower priority does not claim higher-priority overflow.");
-Check(await TaskRuleEngine.MaterializeAsync(db, now, default, new HashSet<string> { highEntity.Code, secondEntity.Code }) == 1, "Next run continues the same rule with the remaining match.");
-Check(await db.SalesWorkItems.CountAsync(w => w.SourceRuleCode == highEntity.Code) == 501, "Every batch target is created exactly once by the winning rule.");
+var batchRules = new HashSet<string> { highEntity.Code, secondEntity.Code };
+var existingSecondCount = await db.SalesWorkItems.CountAsync(w => w.SourceRuleCode == secondEntity.Code);
+Check(await TaskRuleEngine.MaterializeAsync(db, now, default, batchRules) == 1000, "Each matching rule creates up to 500 tasks in the same run.");
+Check(await db.SalesWorkItems.CountAsync(w => w.SourceRuleCode == highEntity.Code) == 500
+    && await db.SalesWorkItems.CountAsync(w => w.SourceRuleCode == secondEntity.Code) == existingSecondCount + 500,
+    "The batch limit is applied to each rule separately.");
+Check(await TaskRuleEngine.MaterializeAsync(db, now, default, batchRules) == 2, "Each rule continues with its remaining match.");
+Check(await db.SalesWorkItems.CountAsync(w => w.SourceRuleCode == highEntity.Code) == 501
+    && await db.SalesWorkItems.CountAsync(w => w.SourceRuleCode == secondEntity.Code) == existingSecondCount + 501,
+    "Every batch target is created exactly once per rule.");
 await Reject<UnauthorizedAccessException>(() => new TaskRuleService(null!,
     new SalesPlattform.Backend.Authorization.TenantAdminAccessService(null!, new Microsoft.AspNetCore.Http.HttpContextAccessor(),
         Microsoft.Extensions.Options.Options.Create(new IdentityPlatform.Shared.ApplicationSettings.ApplicationSettingsOptions())), protector)
@@ -206,8 +213,13 @@ await using (var scoped = Open(Guid.NewGuid()))
     var team = new[] { new SalesTeamUser(person, "person@test"), new SalesTeamUser(outside, "outside@test") };
     await SalesTaskPlanningService.SaveToDatabaseAsync(scoped, person, null, new("Persönlich", null, null, profile.Id, null, null), team, day, default);
     await SalesTaskPlanningService.SaveToDatabaseAsync(scoped, outside, null, new("Außerhalb", [new("cold-call", 1)], [], null, null, null), team, day, default);
+    var periodRole = new SalesTaskRole { Id = Guid.NewGuid(), TenantId = scoped.CurrentTenantId,
+        Name = "Zeitraum", NormalizedName = "ZEITRAUM" };
+    scoped.AddRange(periodRole, new SalesTaskEmployeeRole { Id = Guid.NewGuid(), TenantId = scoped.CurrentTenantId,
+        MembershipId = person, RoleId = periodRole.Id });
+    await scoped.SaveChangesAsync();
     var active = await SalesTaskPlanningService.SaveToDatabaseAsync(scoped, null, null,
-        new("Nur heute", [new(secondRule.Code, 1)], [], null, day, day), [team[0]], day, default);
+        new("Nur heute", [new(secondRule.Code, 1)], [], null, day, day, RoleIds: [periodRole.Id]), team, day, default);
     for (var n = 0; n < 9; n++)
     {
         var target = new SalesLead { Id = Guid.NewGuid(), TenantId = scoped.CurrentTenantId, Name = $"Scope {n}", Industry = n % 3 == 0 ? "A" : n % 3 == 1 ? "B" : "C", Phone = "123" };
@@ -217,15 +229,17 @@ await using (var scoped = Open(Guid.NewGuid()))
         scoped.AddRange(target, item);
     }
     await scoped.SaveChangesAsync();
-    Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(scoped, now, default) == 2, "Active period overrides its audience while personal assignments outside the audience still run.");
+    Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(scoped, now, default) == 2, "Active period overrides the selected role while personal assignments outside the role still run.");
     Check(await scoped.SalesTaskAssignments.AnyAsync(a => a.MembershipId == person && a.RuleCode == secondRule.Code)
         && !await scoped.SalesTaskAssignments.AnyAsync(a => a.RuleCode == firstRule.Code), "Only the currently effective rule receives the period quantity.");
     Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(scoped, now, default) == 0, "Repeated execution respects quantities per rule.");
+    var outsideAssignmentId = await scoped.SalesTaskAssignments.Where(a => a.MembershipId == outside).Select(a => a.Id).SingleAsync();
     await SalesTaskPlanningService.DeactivatePeriodInDatabaseAsync(scoped, active.Id, now, default);
-    Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(scoped, now, default) == 1
-        && await scoped.SalesTaskAssignments.CountAsync(a => a.MembershipId == person) == 2,
-        "Deactivating the period restores the personal rules, counting today's assignments separately despite their shared category.");
-    Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(scoped, now.AddDays(1), default) == 3, "Next day restores full per-rule quantities without reassigning existing targets.");
+    Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(scoped, now, default) == 2
+        && await scoped.SalesTaskAssignments.CountAsync(a => a.MembershipId == person) == 2
+        && await scoped.SalesTaskAssignments.AnyAsync(a => a.Id == outsideAssignmentId),
+        "Deactivation returns the expired role's work to the pool and applies both personal rules without changing the outside assignment.");
+    Check(await SalesTaskPlanningService.DistributeToDatabaseAsync(scoped, now.AddDays(1), default) == 0, "Open work still counts toward each rule's capacity the next day.");
 }
 await using (var scheduled = Open(Guid.NewGuid()))
 {
