@@ -34,6 +34,13 @@ try {
   const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(result.exceptionDetails)throw Error(result.exceptionDetails.text);return result.result.value}
   const click=async selector=>eventually(()=>evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e||e.disabled)return false;e.click();return true})()`),`Element unavailable: ${selector}`)
   const clickLabel=async(selector,label)=>eventually(()=>evaluate(`(()=>{const e=[...document.querySelectorAll(${JSON.stringify(selector)})].find(x=>x.textContent.trim().startsWith(${JSON.stringify(label)}));if(!e||e.disabled)return false;e.click();return true})()`),`Element unavailable: ${label}`)
+  const assertPersonalTabs = async current => {
+    const tabs = await evaluate(`Array.from(document.querySelectorAll('.personal-top-tabs a'), link => ({
+      label: link.textContent, current: link.getAttribute('aria-current') === 'page',
+    }))`)
+    assert.deepEqual(tabs.map(tab => tab.label), ['Mein Tag', 'Meine Woche', 'Teamwoche', 'Meine Kunden', 'Meine Zahlen'])
+    assert.deepEqual(tabs.filter(tab => tab.current).map(tab => tab.label), [current])
+  }
   const screenshot=async name=>{const captured=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});await writeFile(path.join(evidence,`${name}.png`),Buffer.from(captured.data,'base64'))}
   await send('Runtime.enable');await send('Page.enable')
   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false})
@@ -41,6 +48,7 @@ try {
   const base=`http://127.0.0.1:${server.httpServer.address().port}/tests/personal-sales-smoke.html`
   await send('Page.navigate',{url:base})
   await eventually(()=>evaluate(`document.querySelector('h1')?.textContent==='Mein Tag'`),'Personal day did not load')
+  await assertPersonalTabs('Mein Tag')
   assert.equal(await evaluate(`document.querySelector('.personal-progress')?.textContent.includes('0 von 1 erledigt')`),true)
   assert.equal(await evaluate(`document.body.textContent.includes('Lead qualifizieren')`),true)
   await screenshot('01-mein-tag')
@@ -52,6 +60,7 @@ try {
   })()`), true, 'Team week should be visible in the day navigation at 320px')
   await click('.personal-top-tabs a[href="/team-week"]')
   await eventually(() => evaluate(`location.pathname === '/team-week' && document.querySelector('.sales-week-agenda')?.textContent.includes('Vertretungsanruf')`), 'Team week did not open directly from the day')
+  await assertPersonalTabs('Teamwoche')
   await evaluate('history.back()')
   await eventually(() => evaluate(`document.querySelector('.personal-progress')?.textContent.includes('0 von 1 erledigt')`), 'Browser back did not return to the day')
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
@@ -89,6 +98,7 @@ try {
 
   await click('a[href="/my-week"]')
   await eventually(() => evaluate(`document.querySelector('.sales-week-agenda')?.textContent.includes('Produktdemo')`), 'Personal week did not load')
+  await assertPersonalTabs('Meine Woche')
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.sales-week-kind')).map(x => x.textContent).sort()`), ['Anruf', 'Aufgabe', 'Termin'])
   assert.equal(await evaluate(`document.querySelector('a[aria-label="Produktdemo im CRM öffnen"]').href`), 'https://crm.example.test/events/1')
   assert.equal(await evaluate(`document.querySelector('[datetime="2026-12-17T09:00:00Z"]').textContent`), '10:00')
@@ -106,6 +116,9 @@ try {
   assert.equal(await evaluate(`window.personalSalesRequests.some(x => x.url === '/api/me/team-week?teamId=south')`), true)
   await evaluate('history.back()')
   await eventually(() => evaluate(`document.querySelector('h1')?.textContent === 'Meine Woche'`), 'Browser back did not return to the personal week')
+  await click('.personal-top-tabs a[href="/my-customers"]')
+  await eventually(() => evaluate(`document.querySelector('h1')?.textContent === 'Meine Kunden'`), 'Customers did not open directly from the personal week')
+  await assertPersonalTabs('Meine Kunden')
   assert.deepEqual(errors,[])
   console.log('Personal workspace browser passed for task actions, customer and lead separation, metrics, personal and team weeks, and mobile layout.')
 } finally {

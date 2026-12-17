@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
-import type { MouseEvent } from 'react'
 import { useApplicationContext } from '@hammer2fall/identity-platform-react'
+import { PersonalSalesTabs } from './PersonalSalesTabs'
 import { safeCrmUrl } from './ReportEvidence'
-import { personalWeekRoute, teamWeekRoute } from './salesRoutes'
 import './salesWeek.css'
 
 type Kind = 'task' | 'call' | 'appointment'
@@ -38,14 +37,6 @@ const filters = ['all', 'task', 'call', 'appointment'] as const
 const fullDate = new Intl.DateTimeFormat('de-DE', { timeZone: 'UTC', dateStyle: 'medium' })
 const dayHeading = new Intl.DateTimeFormat('de-DE', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' })
 const displayDate = (date: string) => fullDate.format(new Date(date))
-
-function openWeekView(event: MouseEvent<HTMLAnchorElement>, path: string) {
-  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
-  event.preventDefault()
-  if (window.location.pathname === path) return
-  window.history.pushState(null, '', path)
-  window.dispatchEvent(new PopStateEvent('popstate'))
-}
 
 export function SalesWeekPage({ teamView }: { teamView: boolean }) {
   const { activeTenantId, authorizedFetch, user } = useApplicationContext()
@@ -92,10 +83,7 @@ export function SalesWeekPage({ teamView }: { teamView: boolean }) {
 
   return <main className="sales-page sales-week">
     <div className="sales-week-panel">
-      <nav className="sales-week-tabs" aria-label="Wochenansichten">
-        <a href={personalWeekRoute} aria-current={teamView ? undefined : 'page'} onClick={event => openWeekView(event, personalWeekRoute)}>Meine Woche</a>
-        <a href={teamWeekRoute} aria-current={teamView ? 'page' : undefined} onClick={event => openWeekView(event, teamWeekRoute)}>Teamwoche</a>
-      </nav>
+      <PersonalSalesTabs active={teamView ? 'team-week' : 'my-week'} />
       <header className="sales-week-header">
         <div>
           <h1>{title}</h1>

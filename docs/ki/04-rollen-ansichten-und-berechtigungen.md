@@ -3,8 +3,9 @@
 ## 17.12.2026 · Meine Woche und Teamwoche
 
 „Meine Woche“ und „Teamwoche“ stehen als eigene Menüpunkte neben „Mein Tag“
-im Hauptmenü und im persönlichen Bereich. Die Teamwoche ist direkt unter
-`/team-week` erreichbar. Bestehende Links unter `/my-week/team` führen
+im Hauptmenü und im persönlichen Bereich. Alle fünf Menüpunkte bleiben auch
+in beiden Wochenansichten im persönlichen Bereich sichtbar. Die Teamwoche ist
+direkt unter `/team-week` erreichbar. Bestehende Links unter `/my-week/team` führen
 weiterhin zur Teamwoche. Beide API-Routen erfordern eine Sales-Rolle im aktiven
 Mandanten und lösen die aktuelle Plattformmitgliedschaft serverseitig auf.
 Die Teamwoche erlaubt die Auswahl unter den aktiven Vertriebsteams der

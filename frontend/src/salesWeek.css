@@ -11,26 +11,6 @@
   border-radius: 16px;
 }
 
-.sales-week-tabs {
-  display: flex;
-  gap: 24px;
-  padding-inline: clamp(14px, 3vw, 28px);
-  border-bottom: 1px solid var(--ip-border, #294766);
-}
-
-.sales-week-tabs a {
-  padding: 16px 2px 13px;
-  border-bottom: 3px solid transparent;
-  color: var(--ip-muted, #9aaac0);
-  font-weight: 650;
-  text-decoration: none;
-}
-
-.sales-week-tabs a[aria-current="page"] {
-  border-bottom-color: var(--ip-accent, #71d9ec);
-  color: var(--ip-text, #d9e8f8);
-}
-
 .sales-week-header, .sales-week-team-tools, .sales-week-filters {
   display: flex;
   flex-wrap: wrap;

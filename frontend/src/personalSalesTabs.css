@@ -1,0 +1,40 @@
+.personal-top-tabs {
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 3vw, 34px);
+  min-height: 58px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--ip-border, #294766);
+  overflow-x: auto;
+}
+
+.personal-top-tabs a {
+  color: var(--ip-muted, #9aaac0);
+  text-decoration: none;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.personal-top-tabs a[aria-current="page"] {
+  color: var(--ip-text, #fff);
+}
+
+.personal-top-tabs time {
+  margin-left: auto;
+  color: var(--ip-muted, #9aaac0);
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .personal-top-tabs {
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    padding: 8px 14px;
+  }
+
+  .personal-top-tabs a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+  }
+}
