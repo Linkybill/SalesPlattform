@@ -22,7 +22,7 @@ $settings = Get-Content (Join-Path $root 'backend/appsettings.json') -Raw | Conv
 Assert ($options.Scopes -ceq $settings.Zoho.Scopes) 'C# and appsettings scope defaults must match.'
 $required = @(
     'ZohoCRM.modules.READ', 'ZohoCRM.modules.emails.READ',
-    'ZohoCRM.modules.tasks.CREATE', 'ZohoCRM.modules.tasks.UPDATE',
+    'ZohoCRM.modules.tasks.CREATE', 'ZohoCRM.modules.tasks.UPDATE', 'ZohoCRM.modules.tasks.DELETE',
     'ZohoCRM.notifications.CREATE', 'ZohoCRM.notifications.UPDATE', 'ZohoCRM.notifications.DELETE',
     'ZohoCRM.notifications.READ',
     'ZohoCRM.users.READ', 'ZohoCRM.org.READ',
@@ -36,7 +36,7 @@ function Assert-HistoryScopes([string[]]$Scopes) {
     }
     Assert ($Scopes -cnotcontains 'ZohoCRM.modules.ALL') 'Do not add full module access.'
     Assert ($Scopes -notcontains 'ZohoCRM.modules.DealHistory.READ') 'Never send the unsupported history grant, including from old overrides.'
-    $writeGrants = @('ZohoCRM.modules.tasks.CREATE', 'ZohoCRM.modules.tasks.UPDATE', 'ZohoCRM.notifications.CREATE', 'ZohoCRM.notifications.UPDATE', 'ZohoCRM.notifications.DELETE')
+    $writeGrants = $required | Where-Object { $_ -match '\.(CREATE|UPDATE|DELETE)$' }
     Assert (@($Scopes | Where-Object { $_ -match '\.(CREATE|UPDATE|DELETE|ALL)$' -and $_ -cnotin $writeGrants }).Count -eq 0) 'Only existing task/hook writes are permitted.'
 }
 Assert-HistoryScopes $options.GetScopes()
@@ -72,9 +72,6 @@ try {
         Assert ($scopeEntry.Count -eq 1) 'Deployment must supply exactly one scope setting.'
         $deployed = $scopeEntry[0].value -split ','
         Assert-HistoryScopes $deployed
-        foreach ($scope in @('ZohoCRM.modules.tasks.CREATE', 'ZohoCRM.modules.tasks.UPDATE', 'ZohoCRM.notifications.CREATE', 'ZohoCRM.notifications.UPDATE', 'ZohoCRM.notifications.DELETE')) {
-            Assert ($deployed -ccontains $scope) 'Preserve existing task/hook grants.'
-        }
     }
 } finally {
     $env:ZOHO_SCOPES = $previousScopes

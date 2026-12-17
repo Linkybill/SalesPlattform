@@ -403,6 +403,9 @@ static async Task CheckOperationsAsync(string connectionString, HttpClient http,
     http.DefaultRequestHeaders.Remove("X-Test-Identity");
     http.DefaultRequestHeaders.Add("X-Test-Identity", "sales-admin");
     http.DefaultRequestHeaders.Add("Authorization", "Bearer synthetic");
+    db.SalesTaskRoles.Add(new SalesTaskRole { Id = SyntheticPlatform.TaskRole, TenantId = tenant,
+        Name = "Vertrieb", NormalizedName = "VERTRIEB" });
+    await db.SaveChangesAsync();
     var liveDraft = await InvokeChatHubAsync(http, "Tagesprofil im Chat");
     var draftPlan = liveDraft.Result.GetProperty("changes").EnumerateArray().Single();
     Check(liveDraft.Progress.Any(p => p.GetProperty("kind").GetString() == "step"
@@ -412,9 +415,9 @@ static async Task CheckOperationsAsync(string connectionString, HttpClient http,
     using var confirmation = await http.PostAsJsonAsync("/api/strategy/changes/apply",
         new { approval = draftPlan.GetProperty("approval").GetString() });
     confirmation.EnsureSuccessStatusCode();
-    var plan = await db.SalesTaskGoalPlans.AsNoTracking().SingleAsync();
-    Check(plan.StartsOn == plan.EndsOn && plan.Audience.ToHashSet().SetEquals([SyntheticPlatform.First, SyntheticPlatform.Second]),
-        "a confirmed chat draft saves today's plan for the eligible tenant audience");
+    var plan = await db.SalesTaskGoalPlans.AsNoTracking().Include(p => p.Roles).SingleAsync();
+    Check(plan.StartsOn == plan.EndsOn && plan.Roles.Select(role => role.RoleId).SequenceEqual([SyntheticPlatform.TaskRole]),
+        "a confirmed chat draft saves today's plan for the selected task role");
     await CheckRuleOperationsAsync(db, http, admin, member);
     await CheckMultipleOwnersAsync(db, http);
 }
@@ -854,7 +857,8 @@ sealed class SyntheticModel : IChatClient
         {
             ["name"] = "Tagesprofil aus Chat",
             ["goals"] = JsonSerializer.SerializeToElement(TaskRuleDefaults.Definitions.Where(d => d.Configuration.Scope == "acquisition" && d.Configuration.Source != "work-item").Select(d => new DailyTaskGoal(d.Code, 2))),
-            ["industries"] = JsonSerializer.SerializeToElement(Array.Empty<string>())
+            ["industries"] = JsonSerializer.SerializeToElement(Array.Empty<string>()),
+            ["roleIds"] = new[] { SyntheticPlatform.TaskRole }
         };
         if (isRule) args = new Dictionary<string, object?> { ["ruleId"] = null,
             ["input"] = JsonSerializer.SerializeToElement(new TaskRuleInput("Regel aus Chat", 0,
@@ -899,6 +903,7 @@ sealed class SyntheticPlatform(string? connectionString) : HttpMessageHandler
     internal static readonly Guid TenantId = Guid.NewGuid();
     internal static readonly Guid First = Guid.NewGuid();
     internal static readonly Guid Second = Guid.NewGuid();
+    internal static readonly Guid TaskRole = Guid.NewGuid();
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {

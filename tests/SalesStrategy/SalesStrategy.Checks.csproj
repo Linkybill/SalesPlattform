@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../TaskRules/LegacyRuleFixtures.cs" Link="LegacyRuleFixtures.cs" />
     <ProjectReference Include="../../backend/SalesPlattform.Backend.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.12" />
   </ItemGroup>
